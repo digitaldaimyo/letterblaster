@@ -62,20 +62,25 @@ canvas{display:block;position:fixed;inset:0;touch-action:none}
 #hud.on{display:flex}
 .ui{pointer-events:auto}
 .top{display:flex;align-items:center;gap:8px}
-.chip{background:rgba(12,10,29,.72);backdrop-filter:blur(6px);border-radius:12px;padding:6px 12px;font-weight:800}
+.chip{background:rgba(12,10,29,.72);border-radius:12px;padding:6px 12px;font-weight:800}
 .chip b{font:22px Bungee,Impact,sans-serif;color:var(--sun);font-weight:400;margin-left:4px}
 .chip span{font-size:12px;color:#a59dd4;font-weight:600;display:block;line-height:1}
-#exit{margin-left:auto;background:rgba(12,10,29,.72);color:var(--ink);border-radius:12px;min-width:44px;min-height:44px;font-weight:800;padding:0 14px}
+#exit{background:rgba(12,10,29,.72);color:var(--ink);border-radius:12px;min-width:44px;min-height:44px;font-weight:800;padding:0 14px}
+#debugBtn{margin-left:auto;background:rgba(12,10,29,.85);color:var(--ink);border-radius:12px;min-height:44px;padding:0 10px;font-size:13px;font-weight:800}
+#debugBtn[aria-pressed="true"]{color:#062615;background:var(--sky)}
+#debugInfo{position:absolute;top:calc(env(safe-area-inset-top) + 122px);left:10px;max-width:calc(100% - 20px);background:rgba(12,10,29,.86);border:1px solid #3ec1d3;border-radius:10px;padding:6px 9px;font:11px/1.5 ui-monospace,monospace;white-space:pre-line;color:#e6f7ff;pointer-events:none}
+#debugInfo[hidden]{display:none}
 #msg{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 74px);transform:translateX(-50%);background:rgba(12,10,29,.8);border-radius:12px;padding:8px 14px;font-weight:600;text-align:center;max-width:90vw;transition:opacity .3s}
 #msg:empty{opacity:0}
 #scan{width:180px;height:8px;border-radius:4px;background:#3a345e;margin:8px auto 0;overflow:hidden;display:none}
 #scan i{display:block;height:100%;width:0;background:var(--sky);transition:width .2s}
-#xhair{position:absolute;left:50%;top:42%;width:64px;height:64px;margin:-32px;border:3px solid rgba(255,255,255,.85);border-radius:50%;transition:border-color .1s,transform .1s}
+#xhair{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border:3px solid rgba(255,255,255,.85);border-radius:50%;transition:border-color .1s,transform .1s}
 #xhair::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff}
 #xhair.lock{border-color:var(--coral);transform:scale(.85)}
-#fire{position:absolute;right:14px;top:calc(42% + 70px);width:84px;height:84px;border-radius:50%;background:var(--coral);color:#fff;font:16px Bungee,Impact,sans-serif;box-shadow:0 6px 0 #b3253a,0 8px 24px rgba(0,0,0,.4)}
+#fire{position:absolute;right:14px;top:calc(50% + 34px);width:76px;height:76px;border-radius:50%;background:var(--coral);color:#fff;font:16px Bungee,Impact,sans-serif;box-shadow:0 6px 0 #b3253a,0 8px 24px rgba(0,0,0,.4)}
+@media(max-height:560px){#fire{top:calc(50% - 38px);width:68px;height:68px}}
 #fire:active{transform:translateY(4px);box-shadow:0 2px 0 #b3253a}
-.tray{background:rgba(12,10,29,.82);backdrop-filter:blur(8px);border-radius:18px;padding:10px;display:grid;gap:8px}
+.tray{background:rgba(12,10,29,.82);border-radius:18px;padding:10px;display:grid;gap:8px}
 .row{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px}
 .slot{aspect-ratio:1;border-radius:8px;border:2px dashed #3a345e;position:relative}
 #word{min-height:44px;border-radius:12px;background:rgba(255,255,255,.06);padding:4px;display:flex;gap:4px;align-items:center;border:2px solid transparent;transition:border-color .15s}
@@ -105,9 +110,11 @@ canvas{display:block;position:fixed;inset:0;touch-action:none}
   <div class="top">
     <div class="chip ui"><span>Score</span><b id="score">0</b></div>
     <div class="chip ui"><span>Best</span><b id="best">0</b></div>
+    <button id="debugBtn" class="ui" aria-pressed="false">Debug</button>
     <button id="exit" class="ui">Exit</button>
   </div>
   <div id="msg"></div>
+  <div id="debugInfo" hidden></div>
   <div id="xhair"></div>
   <div id="pop"></div>
   <button id="fire" class="ui" aria-label="Fire">Blast</button>
@@ -158,10 +165,13 @@ const sZap=()=>tone('square',1200,140,.16,.08), sBoom=()=>tone('triangle',260,40
 const buzz = ms => { try{ navigator.vibrate && navigator.vibrate(ms) }catch(e){} };
 
 // ---------- three ----------
-const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const renderer = new THREE.WebGLRenderer({antialias:false, alpha:true, powerPreference:'high-performance'});
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
+// XR owns its framebuffer; this must be configured before an XR session starts.
+renderer.xr.setFramebufferScaleFactor(.8);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .02, 40);
@@ -169,49 +179,134 @@ camera.rotation.order = 'YXZ';
 scene.add(new THREE.HemisphereLight(0xffffff, 0x554477, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1,3,2); scene.add(sun);
 
-const S = .22, R = S/2;
+const S = .24, R = S/2;
 const boxGeo = new THREE.BoxGeometry(S,S,S);
+const blockEdges = new THREE.EdgesGeometry(boxGeo);
+const blockWireMat = new THREE.LineBasicMaterial({color:0xffd23f, depthTest:false, depthWrite:false});
 const texCache = {};
 function matFor(ch){
   if(texCache[ch]) return texCache[ch];
-  const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d'), v=VAL[ch];
-  g.fillStyle=tier(v); g.fillRect(0,0,256,256);
-  g.strokeStyle='rgba(0,0,0,.25)'; g.lineWidth=18; g.strokeRect(9,9,238,238);
+  const c=document.createElement('canvas'); c.width=c.height=128; const g=c.getContext('2d'), v=VAL[ch];
+  g.fillStyle=tier(v); g.fillRect(0,0,128,128);
+  g.strokeStyle='rgba(0,0,0,.3)'; g.lineWidth=9; g.strokeRect(5,5,118,118);
   g.fillStyle='#1a1633'; g.textAlign='center'; g.textBaseline='middle';
-  g.font='160px Bungee, Impact, sans-serif'; g.fillText(ch,128,136);
-  g.font='800 46px Rubik, sans-serif'; g.textAlign='right'; g.fillText(String(v),230,212);
-  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4;
-  return texCache[ch]=new THREE.MeshStandardMaterial({map:t, emissive:0xffffff, emissiveMap:t, emissiveIntensity:.3, roughness:.55});
+  g.font='80px Bungee, Impact, sans-serif'; g.fillText(ch,64,68);
+  g.font='800 23px Rubik, sans-serif'; g.textAlign='right'; g.fillText(String(v),115,106);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  // Unlit faces remain readable independent of room-light estimation or XR lighting.
+  return texCache[ch]=new THREE.MeshBasicMaterial({map:t, toneMapped:false});
 }
 
-// ---------- surfaces (patches) ----------
-// Each patch is a small disc: point p, normal n, radius r. Blocks bounce off them.
-const patches = [];
-const MAXP = 700;
-const dotGeo = new THREE.CircleGeometry(.022, 10);
-const dots = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial({color:0x3ec1d3, transparent:true, opacity:.55, depthWrite:false}), MAXP);
-dots.count = 0; dots.frustumCulled = false; scene.add(dots);
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1,1,1), _z = new THREE.Vector3(0,0,1);
-function addPatch(p, n, r=.3, show=true){
-  for(const q of patches) if(q.p.distanceToSquared(p) < .045 && q.n.dot(n) > .8) return false;
-  if(patches.length >= MAXP) return false;
-  patches.push({p:p.clone(), n:n.clone().normalize(), r});
-  if(show){ _q.setFromUnitVectors(_z, n); _m.compose(p.clone().addScaledVector(n,.005), _q, _one); dots.setMatrixAt(dots.count++, _m); dots.instanceMatrix.needsUpdate = true; }
+// ---------- spatial surface map ----------
+// A patch is an oriented disc. The spatial grid bounds duplicate checks and
+// collision queries to nearby patches, instead of scanning the full room per block.
+const patches = [], patchGrid = new Map();
+const MAX_AR_PATCHES = 600, CELL = .6;
+const cellKey = (x,y,z) => `${x},${y},${z}`;
+function indexPatch(P){
+  const p=P.p, key=cellKey(Math.floor(p.x/CELL),Math.floor(p.y/CELL),Math.floor(p.z/CELL));
+  let cell=patchGrid.get(key);
+  if(!cell){ cell=[]; patchGrid.set(key,cell); }
+  cell.push(P);
+}
+function nearbyPatches(p, r, out){
+  out.length=0;
+  for(let x=Math.floor((p.x-r)/CELL);x<=Math.floor((p.x+r)/CELL);x++)
+    for(let y=Math.floor((p.y-r)/CELL);y<=Math.floor((p.y+r)/CELL);y++)
+      for(let z=Math.floor((p.z-r)/CELL);z<=Math.floor((p.z+r)/CELL);z++){
+        const cell=patchGrid.get(cellKey(x,y,z));
+        if(cell) for(const P of cell) out.push(P);
+      }
+  return out;
+}
+const dupCandidates=[];
+let patchDebugDirty=true, planeDebugDirty=true;
+function addPatch(p, n, r=.3, dedupe=true){
+  if(dedupe){
+    if(patches.length >= MAX_AR_PATCHES) return false;
+    for(const q of nearbyPatches(p,.22,dupCandidates))
+      if(q.p.distanceToSquared(p) < .045 && q.n.dot(n) > .8) return false;
+  }
+  const P={p:p.clone(), n:n.clone().normalize(), r};
+  patches.push(P); indexPatch(P); patchDebugDirty=true;
   return true;
 }
-function clearPatches(){ patches.length = 0; dots.count = 0; }
-// First patch hit along a segment (t in 0..1), used to keep spawns on our side of walls
-const _v = new THREE.Vector3();
+function clearPatches(){ patches.length=0; patchGrid.clear(); patchDebugDirty=true; }
+function prunePatches(){
+  let kept=0;
+  for(const P of patches) if(P.p.distanceToSquared(aimO)<36) patches[kept++]=P;
+  if(kept===patches.length) return;
+  patches.length=kept; patchGrid.clear();
+  for(const P of patches) indexPatch(P);
+  patchDebugDirty=true;
+}
+// First patch hit on the segment, used to keep new blocks on our side of walls.
+const _segD=new THREE.Vector3(), _segOffset=new THREE.Vector3(), _segHit=new THREE.Vector3();
 function segHit(o, end){
-  const d = _v.subVectors(end, o); let best = 1;
+  const d=_segD.subVectors(end,o); let best=1;
   for(const P of patches){
-    const den = d.dot(P.n); if(Math.abs(den) < 1e-4) continue;
-    const t = P.p.clone().sub(o).dot(P.n) / den;
-    if(t <= 0 || t >= best) continue;
-    const hit = o.clone().addScaledVector(d,t);
-    if(hit.distanceTo(P.p) < P.r) best = t;
+    const den=d.dot(P.n); if(Math.abs(den)<1e-4) continue;
+    const t=_segOffset.subVectors(P.p,o).dot(P.n)/den;
+    if(t<=0 || t>=best) continue;
+    if(_segHit.copy(o).addScaledVector(d,t).distanceToSquared(P.p)<P.r*P.r) best=t;
   }
   return best;
+}
+
+// ---------- optional debug geometry ----------
+const _q=new THREE.Quaternion(), _z=new THREE.Vector3(0,0,1);
+const debugEnabledAtLoad=new URLSearchParams(location.search).get('debug')==='1';
+let debugEnabled=debugEnabledAtLoad;
+function debugLines(maxSegments,color){
+  const pos=new Float32Array(maxSegments*6);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3).setUsage(THREE.DynamicDrawUsage));
+  geo.setDrawRange(0,0);
+  const mesh=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color,transparent:true,opacity:.8,depthTest:false,depthWrite:false}));
+  mesh.frustumCulled=false; mesh.renderOrder=10; mesh.visible=false; scene.add(mesh);
+  return {pos,geo,mesh};
+}
+const patchWire=debugLines(4000*9,0x3ec1d3), planeWire=debugLines(512,0xe58aff);
+const wireA=new THREE.Vector3(), wireB=new THREE.Vector3();
+function lineAt(wire,offset,a,b){
+  if(offset+6>wire.pos.length) return offset;
+  const pos=wire.pos;pos[offset]=a.x;pos[offset+1]=a.y;pos[offset+2]=a.z;
+  pos[offset+3]=b.x;pos[offset+4]=b.y;pos[offset+5]=b.z;return offset+6;
+}
+function finishLines(wire,count){ wire.geo.attributes.position.needsUpdate=true; wire.geo.setDrawRange(0,count/3); }
+function rebuildPatchWire(){
+  let i=0;
+  for(const P of patches){
+    if(i+54>patchWire.pos.length) break;
+    _q.setFromUnitVectors(_z,P.n);
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4, b=(j+1)*Math.PI/4;
+      wireA.set(Math.cos(a)*P.r,Math.sin(a)*P.r,.005).applyQuaternion(_q).add(P.p);
+      wireB.set(Math.cos(b)*P.r,Math.sin(b)*P.r,.005).applyQuaternion(_q).add(P.p);
+      i=lineAt(patchWire,i,wireA,wireB);
+    }
+    i=lineAt(patchWire,i,P.p,wireB.copy(P.p).addScaledVector(P.n,.12));
+  }
+  finishLines(patchWire,i); patchDebugDirty=false;
+}
+function rebuildPlaneWire(){
+  let i=0;
+  for(const {polygon,matrix} of planeSeen.values()){
+    for(let j=0;j<polygon.length;j++){
+      const a=polygon[j], b=polygon[(j+1)%polygon.length];
+      wireA.set(a.x,0,a.z).applyMatrix4(matrix);
+      wireB.set(b.x,0,b.z).applyMatrix4(matrix);
+      i=lineAt(planeWire,i,wireA,wireB);
+    }
+  }
+  finishLines(planeWire,i); planeDebugDirty=false;
+}
+function setDebug(on){
+  debugEnabled=on;
+  $('debugBtn').setAttribute('aria-pressed',String(on)); $('debugInfo').hidden=!on;
+  patchWire.mesh.visible=on; planeWire.mesh.visible=on;
+  for(const b of blocks) b.wire.visible=on;
+  if(on){patchDebugDirty=true;planeDebugDirty=true;debugT=0;}
 }
 
 // ---------- preview room ----------
@@ -229,11 +324,13 @@ function boxPatches(min, max, inward){
     for(let i=0;i<nb;i++) for(let j=0;j<nc;j++){
       const p=new THREE.Vector3(); p.setComponent(a,plane);
       p.setComponent(b, min.getComponent(b)+lb*(i+.5)/nb); p.setComponent(c, min.getComponent(c)+lc*(j+.5)/nc);
-      patches.push({p, n:n.clone(), r});
+      addPatch(p,n,r,false);
     }
   }
 }
 function buildRoom(){
+  // Release only preview-room resources; block and FX assets are shared.
+  room.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
   room.clear();
   const W=6, H=2.6;
   const floor = box(W,.02,W,0,-.01,0,0x6b4f3a);
@@ -255,58 +352,113 @@ function buildRoom(){
 // ---------- blocks & fx ----------
 const blocks = [], fx = [];
 let floorY = 0, floorFound = false, ceilY = 2.5;
-const aimO = new THREE.Vector3(), aimQ = new THREE.Quaternion(), aimD = new THREE.Vector3();
+const aimO=new THREE.Vector3(), aimQ=new THREE.Quaternion(), aimD=new THREE.Vector3();
+const aimInvQ=new THREE.Quaternion(), projection=new THREE.Matrix4();
+const _view=new THREE.Vector3(), _spawn=new THREE.Vector3(), _dir=new THREE.Vector3();
+function updateAim(){ aimInvQ.copy(aimQ).invert(); aimD.set(0,0,-1).applyQuaternion(aimQ); }
+function projected(p, out){
+  out.copy(p).sub(aimO).applyQuaternion(aimInvQ);
+  const depth=-out.z;
+  if(depth<=.15) return false;
+  const m=projection.elements;
+  out.set(m[0]*out.x/depth-m[8],m[5]*out.y/depth-m[9],depth);
+  return true;
+}
+function inView(p){ return projected(p,_view) && _view.z<4.5 && Math.abs(_view.x)<.9 && Math.abs(_view.y)<.82; }
 function pickLetter(){
   const inPlay = rack.map(t=>t.ch).concat(word.map(t=>t.ch), blocks.map(b=>b.ch)).join('');
   const vowels = [...inPlay].filter(c=>VOW.includes(c)).length;
   if(vowels < 3 && Math.random() < .6) return VOW[Math.floor(Math.random()*5)];
   return BAG[Math.floor(Math.random()*BAG.length)];
 }
-function spawn(){
-  const ch = pickLetter();
-  const mesh = new THREE.Mesh(boxGeo, matFor(ch));
-  const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(aimQ);
-  const ang = Math.atan2(fwd.z, fwd.x) + (Math.random()-.5)*2.4, dist = 1.2 + Math.random()*1.6;
-  const pos = new THREE.Vector3(aimO.x + Math.cos(ang)*dist, floorY + .6 + Math.random()*1.3, aimO.z + Math.sin(ang)*dist);
-  const t = segHit(aimO, pos); if(t < 1) pos.lerpVectors(aimO, pos, Math.max(.35, t*.7));
-  pos.y = Math.max(floorY + R + .1, Math.min(ceilY - R, pos.y));
-  mesh.position.copy(pos); mesh.scale.setScalar(.01);
-  const vel = new THREE.Vector3(Math.random()-.5, (Math.random()-.5)*.4, Math.random()-.5).normalize().multiplyScalar(.25+Math.random()*.25);
-  const spin = new THREE.Vector3(Math.random()-.5, Math.random()-.5, Math.random()-.5).multiplyScalar(1.4);
-  scene.add(mesh);
-  blocks.push({ch, mesh, vel, spin, age:0, lastBonk:0});
-}
-const ringGeo = new THREE.RingGeometry(.06,.085,24);
-function bounceFx(p, n){
-  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({color:0x3ec1d3, transparent:true, side:THREE.DoubleSide, depthWrite:false}));
-  m.position.copy(p); m.quaternion.setFromUnitVectors(_z, n); scene.add(m);
-  fx.push({m, life:.45, max:.45, kind:'ring'});
-}
-const bitGeo = new THREE.BoxGeometry(.03,.03,.03);
-function explode(p, color){
-  const mat = new THREE.MeshBasicMaterial({color, transparent:true});
+function chooseSpawn(out){
+  const m=projection.elements;
+  // Project candidate positions from the actual XR/preview frustum, not a
+  // guessed horizontal room angle. Test the path and avoid the known surfaces.
   for(let i=0;i<16;i++){
-    const m = new THREE.Mesh(bitGeo, mat); m.position.copy(p); scene.add(m);
-    fx.push({m, life:.7, max:.7, kind:'bit', v:new THREE.Vector3(Math.random()-.5,Math.random()-.2,Math.random()-.5).normalize().multiplyScalar(1+Math.random()*1.5)});
+    const x=i===0 && visibleCount===0 ? 0 : (Math.random()-.5)*1.05;
+    const y=i===0 && visibleCount===0 ? .06 : (Math.random()-.5)*.75+.12;
+    const depth=1.05+Math.random()*1.05;
+    _dir.set((x+m[8])/m[0],(y+m[9])/m[5],-1).applyQuaternion(aimQ);
+    out.copy(aimO).addScaledVector(_dir,depth);
+    const t=segHit(aimO,out);
+    if(t<1){
+      const d=depth*t-.22;
+      if(d<.45) continue;
+      out.copy(aimO).addScaledVector(_dir,d);
+    }
+    out.y=Math.max(floorY+R+.03,Math.min(ceilY-R-.03,out.y));
+    if(!projected(out,_view) || _view.z<.45 || Math.abs(_view.x)>.73 || Math.abs(_view.y)>.65) continue;
+    if(segHit(aimO,out)<.96) continue;
+    if(blocks.some(b=>b.mesh.position.distanceToSquared(out)<.36)) continue;
+    return true;
   }
-  const flash = new THREE.Mesh(new THREE.SphereGeometry(.12,16,12), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, depthWrite:false}));
-  flash.position.copy(p); scene.add(flash); fx.push({m:flash, life:.18, max:.18, kind:'flash'});
+  // Try a closer position if the measured room is small or the phone is tilted.
+  // Reject known colliders rather than trusting estimated floor height alone.
+  for(const x of [0,-.33,.33]){
+    _dir.set((x+m[8])/m[0],(.12+m[9])/m[5],-1).applyQuaternion(aimQ);
+    out.copy(aimO).addScaledVector(_dir,.68);
+    if(out.y<floorY+R || out.y>ceilY-R || segHit(aimO,out)<.98)continue;
+    if(blocks.some(b=>b.mesh.position.distanceToSquared(out)<.16))continue;
+    return true;
+  }
+  return false;
 }
+function placeBlock(b,pos){
+  b.mesh.position.copy(pos); b.mesh.scale.setScalar(1); b.mesh.rotation.set(0,0,0); b.age=0;
+  b.vel.set(Math.random()-.5,(Math.random()-.5)*.35,Math.random()-.5).normalize().multiplyScalar(.22+Math.random()*.16);
+  b.spin.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(1.1);
+  b.lastBonk=0;
+}
+function spawn(){
+  if(!chooseSpawn(_spawn)) return false;
+  const ch=pickLetter(), mesh=new THREE.Mesh(boxGeo,matFor(ch));
+  const wire=new THREE.LineSegments(blockEdges,blockWireMat); wire.visible=debugEnabled; wire.renderOrder=11; mesh.add(wire);
+  const b={ch,mesh,wire,vel:new THREE.Vector3(),spin:new THREE.Vector3(),age:0,lastBonk:0};
+  placeBlock(b,_spawn); scene.add(mesh); blocks.push(b); return true;
+}
+const ringGeo = new THREE.RingGeometry(.06,.085,12);
+const bitGeo = new THREE.BoxGeometry(.035,.035,.035);
+const flashGeo=new THREE.SphereGeometry(.12,8,6);
 const beamGeo = new THREE.CylinderGeometry(.006,.006,1,6,1,true); beamGeo.translate(0,.5,0); beamGeo.rotateX(Math.PI/2);
-function laser(from, to){
-  const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({color:0xff5d73, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
-  m.position.copy(from); m.lookAt(to); m.scale.set(1,1,from.distanceTo(to)); scene.add(m);
-  fx.push({m, life:.14, max:.14, kind:'beam'});
+const fxMatrix=new THREE.Matrix4(), fxOne=new THREE.Vector3(1,1,1), fxQ=new THREE.Quaternion();
+const MAX_FX=12;
+function pushFx(f){
+  if(fx.length>=MAX_FX) killFx(fx.shift());
+  scene.add(f.m); fx.push(f);
 }
-function killFx(f){ scene.remove(f.m); if(f.kind!=='bit') f.m.material.dispose(); }
+function bounceFx(p,n){
+  if(fx.length>=MAX_FX-2) return;
+  const m=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:0x3ec1d3,transparent:true,side:THREE.DoubleSide,depthWrite:false}));
+  m.position.copy(p); m.quaternion.setFromUnitVectors(_z,n); pushFx({m,life:.35,max:.35,kind:'ring'});
+}
+function explode(p,color){
+  const count=8, m=new THREE.InstancedMesh(bitGeo,new THREE.MeshBasicMaterial({color,transparent:true,depthWrite:false}),count);
+  m.frustumCulled=false;
+  const bits=[];
+  for(let i=0;i<count;i++){
+    const v=new THREE.Vector3(Math.random()-.5,Math.random()-.2,Math.random()-.5).normalize().multiplyScalar(1+Math.random());
+    bits.push({p:p.clone(),v}); m.setMatrixAt(i,fxMatrix.makeTranslation(p.x,p.y,p.z));
+  }
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceMatrix.needsUpdate=true;
+  pushFx({m,life:.45,max:.45,kind:'bits',bits});
+  const flash=new THREE.Mesh(flashGeo,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,depthWrite:false}));
+  flash.position.copy(p); pushFx({m:flash,life:.15,max:.15,kind:'flash'});
+}
+function laser(from,to){
+  const m=new THREE.Mesh(beamGeo,new THREE.MeshBasicMaterial({color:0xff5d73,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+  m.position.copy(from);m.lookAt(to);m.scale.set(1,1,from.distanceTo(to));pushFx({m,life:.14,max:.14,kind:'beam'});
+}
+function killFx(f){ scene.remove(f.m); f.m.material.dispose(); if(f.m.isInstancedMesh)f.m.dispose(); }
+function clearFx(){for(const f of fx)killFx(f);fx.length=0;}
 
 // ---------- aiming & firing ----------
 let cool = 0;
+const _targetOffset=new THREE.Vector3();
 function aimTarget(){
-  aimD.set(0,0,-1).applyQuaternion(aimQ);
   let hit=null, bestT=Infinity;
   for(const b of blocks){
-    const v = b.mesh.position.clone().sub(aimO), t = v.dot(aimD);
+    const v = _targetOffset.subVectors(b.mesh.position,aimO), t = v.dot(aimD);
     if(t <= .1) continue;
     const d2 = v.lengthSq() - t*t, rad = .15 + t*.02; // a little aim assist at range
     if(d2 < rad*rad && t < bestT){ bestT=t; hit=b; }
@@ -314,7 +466,7 @@ function aimTarget(){
   return hit;
 }
 function fire(){
-  if(!mode || cool > 0 || scanning) return;
+  if(!mode || !poseReady || cool > 0) return;
   cool = .22; audio(); sZap();
   const target = aimTarget();
   const from = aimO.clone().add(new THREE.Vector3(.04,-.07,-.1).applyQuaternion(aimQ));
@@ -332,153 +484,213 @@ function fire(){
 }
 
 // ---------- game loop ----------
-let mode = null, scanning = false, scanT = 0, spawnT = 0;
-const clock = new THREE.Clock();
-const TARGET_BLOCKS = 8;
-function update(dt){
-  cool = Math.max(0, cool-dt);
+let mode=null, scanning=false, scanT=0, spawnT=0, poseReady=false;
+let visibleCount=0, emptyViewT=0, bonkCooldown=0, locked=false, noSpawnT=0;
+let lastFrameTime=null, debugT=0, frames=0, frameSeconds=0, debugFps=0;
+const TARGET_BLOCKS=8, _collision=new THREE.Vector3(), _bounce=new THREE.Vector3(), collisionCandidates=[];
+function update(dt,elapsed){
+  cool=Math.max(0,cool-dt); bonkCooldown=Math.max(0,bonkCooldown-dt);
   if(scanning){
-    scanT += dt;
-    const prog = Math.min(1, patches.length/40);
-    scanBar.firstElementChild.style.width = (prog*100)+'%';
-    if((prog >= 1 && floorFound) || scanT > 14){ scanning=false; scanBar.style.display='none'; say('Blast the letters!', 1800); }
+    scanT+=elapsed;
+    // Scanning is advisory; letters appear as soon as the first pose is tracked.
+    if((patches.length>=30 && floorFound) || scanT>=6){scanning=false;scanBar.style.display='none';say('Blast the letters!',1500);}
   }
-  if(!scanning){
-    spawnT -= dt;
-    if(blocks.length < TARGET_BLOCKS && spawnT <= 0){ spawn(); spawnT = .6; }
+  visibleCount=0;
+  for(const b of blocks) if(inView(b.mesh.position)) visibleCount++;
+  spawnT-=elapsed;
+  if(blocks.length<TARGET_BLOCKS && spawnT<=0){
+    const placed=spawn();spawnT=placed?(blocks.length<3?.16:.48):.45;
+    if(placed)noSpawnT=0;
   }
-  const tmp = new THREE.Vector3();
+  if(blocks.length===0){
+    noSpawnT+=elapsed;
+    if(noSpawnT>2.5){say('Aim into open space to place letters',1800);noSpawnT=0;}
+  }else noSpawnT=0;
+  // If the player turns away from every tile, move one back into view rather
+  // than leaving the board empty while the remaining tiles wander out of sight.
+  if(visibleCount===0 && blocks.length>0){
+    emptyViewT+=elapsed;
+    if(emptyViewT>.9){
+      if(chooseSpawn(_spawn)){
+        let far=blocks[0];
+        for(const b of blocks) if(b.mesh.position.distanceToSquared(aimO)>far.mesh.position.distanceToSquared(aimO)) far=b;
+        placeBlock(far,_spawn);
+      }
+      emptyViewT=0;
+    }
+  }else emptyViewT=0;
   for(const b of blocks){
-    const p = b.mesh.position;
-    b.age += dt; b.lastBonk -= dt;
-    if(b.age < .4) b.mesh.scale.setScalar(Math.min(1, b.age/.4));
-    // gentle wander
-    b.vel.x += (Math.random()-.5)*.3*dt; b.vel.y += (Math.random()-.5)*.15*dt; b.vel.z += (Math.random()-.5)*.3*dt;
-    const sp = b.vel.length(); if(sp > .6) b.vel.multiplyScalar(.6/sp); if(sp < .18) b.vel.multiplyScalar(.18/Math.max(sp,1e-3));
-    p.addScaledVector(b.vel, dt);
-    b.mesh.rotation.x += b.spin.x*dt; b.mesh.rotation.y += b.spin.y*dt; b.mesh.rotation.z += b.spin.z*dt;
-    // bounce off real (or preview) surfaces
-    for(const P of patches){
-      tmp.subVectors(p, P.p); const d = tmp.dot(P.n);
-      if(d >= R || d < -.25) continue;
-      tmp.addScaledVector(P.n, -d);
-      if(tmp.length() > P.r) continue;
-      const vn = b.vel.dot(P.n);
-      if(vn < 0){
-        b.vel.addScaledVector(P.n, -2*vn);
-        b.spin.multiplyScalar(-1).add(new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5));
-        p.addScaledVector(P.n, R-d);
-        if(b.lastBonk <= 0){ bounceFx(p.clone().addScaledVector(P.n,-R+.01), P.n); sBonk(); b.lastBonk=.3; }
+    const p=b.mesh.position;
+    b.age+=dt;b.lastBonk-=dt;
+    b.vel.x+=(Math.random()-.5)*.3*dt;b.vel.y+=(Math.random()-.5)*.15*dt;b.vel.z+=(Math.random()-.5)*.3*dt;
+    const sp=b.vel.length();if(sp>.55)b.vel.multiplyScalar(.55/sp);if(sp<.17)b.vel.multiplyScalar(.17/Math.max(sp,1e-3));
+    p.addScaledVector(b.vel,dt);
+    b.mesh.rotation.x+=b.spin.x*dt;b.mesh.rotation.y+=b.spin.y*dt;b.mesh.rotation.z+=b.spin.z*dt;
+    for(const P of nearbyPatches(p,.5,collisionCandidates)){
+      _collision.subVectors(p,P.p);const d=_collision.dot(P.n);
+      if(d>=R || d<-.25) continue;
+      _collision.addScaledVector(P.n,-d);
+      if(_collision.lengthSq()>P.r*P.r) continue;
+      const vn=b.vel.dot(P.n);
+      if(vn<0){
+        b.vel.addScaledVector(P.n,-2*vn);
+        b.spin.multiplyScalar(-1);b.spin.x+=Math.random()-.5;b.spin.y+=Math.random()-.5;b.spin.z+=Math.random()-.5;
+        p.addScaledVector(P.n,R-d);
+        if(b.lastBonk<=0 && bonkCooldown<=0){bounceFx(_bounce.copy(p).addScaledVector(P.n,-R+.01),P.n);sBonk();b.lastBonk=.4;bonkCooldown=.18;}
       }
     }
-    // soft limits: floor, ceiling, distance from player
-    if(p.y < floorY + R){ p.y = floorY + R; b.vel.y = Math.abs(b.vel.y); }
-    if(p.y > ceilY - R){ p.y = ceilY - R; b.vel.y = -Math.abs(b.vel.y); }
-    const dx = p.x-aimO.x, dz = p.z-aimO.z, hd = Math.hypot(dx,dz);
-    if(hd > 3.4){ b.vel.x -= dx/hd*.8*dt; b.vel.z -= dz/hd*.8*dt; }
-    if(hd < .5){ b.vel.x += dx/(hd||1)*.8*dt; b.vel.z += dz/(hd||1)*.8*dt; }
+    if(p.y<floorY+R){p.y=floorY+R;b.vel.y=Math.abs(b.vel.y);}
+    if(p.y>ceilY-R){p.y=ceilY-R;b.vel.y=-Math.abs(b.vel.y);}
+    const dx=p.x-aimO.x,dz=p.z-aimO.z,hd=Math.hypot(dx,dz);
+    if(hd>3.2){b.vel.x-=dx/hd*1.1*dt;b.vel.z-=dz/hd*1.1*dt;}
+    if(hd<.45){b.vel.x+=dx/(hd||1)*.8*dt;b.vel.z+=dz/(hd||1)*.8*dt;}
   }
-  $('xhair').classList.toggle('lock', !scanning && !!aimTarget());
+  visibleCount=0;for(const b of blocks)if(inView(b.mesh.position))visibleCount++;
+  const lock=!!aimTarget();if(locked!==lock){locked=lock;$('xhair').classList.toggle('lock',locked);}
 }
 function updateFx(dt){
   for(let i=fx.length-1;i>=0;i--){
-    const f = fx[i]; f.life -= dt; const k = Math.max(0, f.life/f.max);
-    if(f.kind==='bit'){ f.v.y -= 3*dt; f.m.position.addScaledVector(f.v, dt); f.m.material.opacity = k; f.m.rotation.x += 8*dt; }
-    else if(f.kind==='ring'){ f.m.scale.setScalar(1 + (1-k)*1.8); f.m.material.opacity = k; }
-    else if(f.kind==='flash'){ f.m.scale.setScalar(1 + (1-k)*2); f.m.material.opacity = k; }
-    else f.m.material.opacity = k;
-    if(f.life <= 0){ killFx(f); fx.splice(i,1); }
+    const f=fx[i];f.life-=dt;const k=Math.max(0,f.life/f.max);
+    if(f.kind==='bits'){
+      for(let j=0;j<f.bits.length;j++){
+        const bit=f.bits[j];bit.v.y-=3*dt;bit.p.addScaledVector(bit.v,dt);
+        fxQ.setFromAxisAngle(_z,(1-k)*4+j);f.m.setMatrixAt(j,fxMatrix.compose(bit.p,fxQ,fxOne));
+      }
+      f.m.instanceMatrix.needsUpdate=true;
+    }else if(f.kind==='ring')f.m.scale.setScalar(1+(1-k)*1.8);
+    else if(f.kind==='flash')f.m.scale.setScalar(1+(1-k)*2);
+    f.m.material.opacity=k;
+    if(f.life<=0){killFx(f);fx.splice(i,1);}
   }
+}
+function updateDebug(dt,elapsed){
+  frames++;frameSeconds+=elapsed;debugT-=elapsed;
+  if(scanning && debugT<=0)scanBar.firstElementChild.style.width=(Math.min(1,Math.max(scanT/6,patches.length/30))*100)+'%';
+  if(debugT>0)return;
+  debugFps=frameSeconds>0?frames/frameSeconds:0;frames=0;frameSeconds=0;debugT=.5;
+  if(!debugEnabled)return;
+  if(patchDebugDirty)rebuildPatchWire();if(planeDebugDirty)rebuildPlaneWire();
+  const tracking=poseReady?(mode==='ar'?'XR tracking':'Preview camera'):'Waiting for XR pose';
+  $('debugInfo').textContent=`${tracking} · ${Math.round(debugFps)} fps · ${debugFps?(1000/debugFps).toFixed(1):'–'} ms/frame
+Blocks ${blocks.length}/${TARGET_BLOCKS} · in frame ${visibleCount}
+Patches ${patches.length} · planes ${planeSeen.size} · rays ${hitSources.length}
+Draw calls ${renderer.info.render.calls} · floor ${floorFound?'detected':'estimated'}
+Cyan: colliders · purple: planes · yellow: tiles`;
 }
 
 // ---------- AR ----------
-let hitSources = [], planeSeen = new Map(), arSession = null;
-function arFrame(frame){
-  const ref = renderer.xr.getReferenceSpace();
-  const pose = frame.getViewerPose(ref);
-  if(!pose) return;
-  const t = pose.transform;
-  aimO.set(t.position.x, t.position.y, t.position.z);
-  aimQ.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
-  if(!floorFound && !arFrame.init){ floorY = aimO.y - 1.4; ceilY = floorY + 2.5; arFrame.init = true; }
-  // hit tests along several rays from the phone map surfaces as you look around
+let hitSources=[], planeSeen=new Map(), arSession=null, startingAR=false;
+let nextSurfaceAt=0, nextPruneAt=0, firstPose=true, planeCursor=0;
+const SAMPLE_INTERVAL=125, MAX_PLANE_TESTS=50;
+const sampleP=new THREE.Vector3(), sampleN=new THREE.Vector3(), normalToViewer=new THREE.Vector3(), localViewer=new THREE.Vector3();
+const sampleMatrix=new THREE.Matrix4(), inversePlane=new THREE.Matrix4();
+function arFrame(frame,time){
+  const ref=renderer.xr.getReferenceSpace();
+  const pose=ref && frame.getViewerPose(ref);
+  if(!pose || !pose.views.length){poseReady=false;return;}
+  const t=pose.transform;
+  aimO.set(t.position.x,t.position.y,t.position.z);
+  aimQ.set(t.orientation.x,t.orientation.y,t.orientation.z,t.orientation.w);
+  projection.fromArray(pose.views[0].projectionMatrix);updateAim();poseReady=true;
+  if(firstPose){floorY=aimO.y-1.4;ceilY=floorY+2.6;firstPose=false;}
+  if(time<nextSurfaceAt)return;
+  nextSurfaceAt=time+SAMPLE_INTERVAL;
+  if(time>=nextPruneAt){prunePatches();nextPruneAt=time+2200;}
+  // Hit test at 8 Hz (not every render frame) using five view-relative rays.
   for(const src of hitSources){
-    const res = frame.getHitTestResults(src);
-    if(!res.length) continue;
-    const hp = res[0].getPose(ref); if(!hp) continue;
-    const m = hp.transform.matrix;
-    const p = new THREE.Vector3(m[12],m[13],m[14]);
-    if(p.distanceTo(aimO) > 6) continue;
-    const n = new THREE.Vector3(m[4],m[5],m[6]).normalize();
-    noteSurface(p, n);
+    const res=frame.getHitTestResults(src);if(!res.length)continue;
+    const hp=res[0].getPose(ref);if(!hp)continue;
+    const m=hp.transform.matrix;sampleP.set(m[12],m[13],m[14]);
+    if(sampleP.distanceToSquared(aimO)>30)continue;
+    sampleN.set(m[4],m[5],m[6]).normalize();noteSurface(sampleP,sampleN);
   }
-  // plane detection (if the browser provides it) fills in whole surfaces at once
-  if(frame.detectedPlanes){
-    frame.detectedPlanes.forEach(plane=>{
-      if(planeSeen.get(plane) === plane.lastChangedTime) return;
-      planeSeen.set(plane, plane.lastChangedTime);
-      const pp = frame.getPose(plane.planeSpace, ref); if(!pp) return;
-      const M = new THREE.Matrix4().fromArray(pp.transform.matrix);
-      const n = new THREE.Vector3(M.elements[4],M.elements[5],M.elements[6]).normalize();
-      const poly = plane.polygon; if(!poly || poly.length < 3) return;
+  // Sample changed detected polygons incrementally; don't rasterize an entire
+  // large floor or wall on the XR rendering thread in one frame.
+  let detected;
+  try{detected=frame.detectedPlanes;}catch(e){return;}
+  if(!detected)return;
+  for(const plane of planeSeen.keys()) if(!detected.has(plane)){planeSeen.delete(plane);planeDebugDirty=true;}
+  const planes=Array.from(detected);
+  let budget=MAX_PLANE_TESTS;
+  for(let k=0;k<planes.length && budget>0;k++){
+    const plane=planes[(planeCursor+k)%planes.length], old=planeSeen.get(plane);
+    if(old && old.changed===plane.lastChangedTime && old.done)continue;
+    const pp=frame.getPose(plane.planeSpace,ref), poly=plane.polygon;
+    if(!pp || !poly || poly.length<3)continue;
+    if(!old || (old.done && old.changed!==plane.lastChangedTime)){
+      sampleMatrix.fromArray(pp.transform.matrix);
+      localViewer.copy(aimO).applyMatrix4(inversePlane.copy(sampleMatrix).invert());
       let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
-      for(const q of poly){ x0=Math.min(x0,q.x); x1=Math.max(x1,q.x); z0=Math.min(z0,q.z); z1=Math.max(z1,q.z); }
-      for(let x=x0+.12;x<x1;x+=.25) for(let z=z0+.12;z<z1;z+=.25){
-        if(!inPoly(x,z,poly)) continue;
-        noteSurface(new THREE.Vector3(x,0,z).applyMatrix4(M), n);
-      }
-    });
+      const polygon=Array.from(poly,q=>({x:q.x,z:q.z}));
+      for(const q of polygon){x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);z0=Math.min(z0,q.z);z1=Math.max(z1,q.z);}
+      x0=Math.max(x0,localViewer.x-3.5);x1=Math.min(x1,localViewer.x+3.5);
+      z0=Math.max(z0,localViewer.z-3.5);z1=Math.min(z1,localViewer.z+3.5);
+      const step=.4, nx=Math.max(1,Math.ceil((x1-x0)/step)), nz=Math.max(1,Math.ceil((z1-z0)/step));
+      const entry={changed:plane.lastChangedTime,matrix:sampleMatrix.clone(),polygon,x0,x1,z0,z1,nx,nz,cursor:0,done:x1<=x0||z1<=z0};
+      planeSeen.set(plane,entry);planeDebugDirty=true;
+    }
+    const entry=planeSeen.get(plane), M=entry.matrix;
+    let allowance=Math.min(budget,16);
+    while(!entry.done && allowance>0){
+      const i=entry.cursor++, x=entry.x0+(entry.x1-entry.x0)*((i%entry.nx+.5)/entry.nx), z=entry.z0+(entry.z1-entry.z0)*((Math.floor(i/entry.nx)+.5)/entry.nz);
+      allowance--;budget--;entry.done=entry.cursor>=entry.nx*entry.nz;
+      if(!inPoly(x,z,entry.polygon))continue;
+      sampleP.set(x,0,z).applyMatrix4(M);sampleN.set(M.elements[4],M.elements[5],M.elements[6]).normalize();
+      if(sampleP.distanceToSquared(aimO)<30)noteSurface(sampleP,sampleN);
+    }
   }
+  if(planes.length)planeCursor=(planeCursor+1)%planes.length;
 }
 function inPoly(x,z,poly){
   let ins=false;
   for(let i=0,j=poly.length-1;i<poly.length;j=i++){
-    const a=poly[i], b=poly[j];
-    if(((a.z>z)!==(b.z>z)) && (x < (b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)) ins=!ins;
+    const a=poly[i],b=poly[j];
+    if(((a.z>z)!==(b.z>z)) && (x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x))ins=!ins;
   }
   return ins;
 }
-function noteSurface(p, n){
-  if(!addPatch(p, n)) return;
-  if(n.y > .9 && p.y < aimO.y - .6){              // floor
-    if(!floorFound || p.y < floorY){ floorY = p.y; floorFound = true; if(ceilY < floorY + 1.8) ceilY = floorY + 2.5; }
-  } else if(n.y < -.9 && p.y > aimO.y){           // ceiling
-    ceilY = Math.min(ceilY, p.y);
-  }
+function noteSurface(p,n){
+  // Face the surface normal towards the observed, playable side.
+  if(normalToViewer.subVectors(aimO,p).dot(n)<0)n.negate();
+  if(n.y>.88 && p.y<aimO.y-.8 && (floorFound || p.y<floorY+.35)){
+    if(!floorFound || p.y<floorY){floorY=p.y;floorFound=true;if(ceilY<floorY+1.6)ceilY=floorY+2.6;}
+  }else if(n.y<-.88 && p.y>aimO.y+.4 && p.y>floorY+1.6)ceilY=Math.min(ceilY,p.y);
+  addPatch(p,n);
 }
 async function startAR(){
-  audio();
+  if(startingAR || mode)return;
+  startingAR=true;$('arBtn').disabled=true;$('pvBtn').disabled=true;audio();
+  let session;
   try{
-    const session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures:['hit-test'],
-      optionalFeatures:['dom-overlay','plane-detection'],
-      domOverlay:{root:$('hud')}
+    session=await navigator.xr.requestSession('immersive-ar',{
+      requiredFeatures:['hit-test','dom-overlay'],optionalFeatures:['plane-detection'],domOverlay:{root:$('hud')}
     });
-    arSession = session;
+    arSession=session;
+    session.addEventListener('end',()=>{hitSources=[];arSession=null;endGame();},{once:true});
+    session.addEventListener('select',fire);
     renderer.xr.setReferenceSpaceType('local');
+    camera.position.set(0,0,0);camera.quaternion.identity();
+    room.visible=false;scene.background=null;clearPatches();planeSeen.clear();planeDebugDirty=true;
+    floorFound=false;firstPose=true;nextSurfaceAt=0;nextPruneAt=0;planeCursor=0;
+    beginGame('ar');scanning=true;scanT=0;scanBar.firstElementChild.style.width='0%';scanBar.style.display='block';
+    say('Look around to map surfaces. Letters appear as soon as tracking starts.');
     await renderer.xr.setSession(session);
-    const viewer = await session.requestReferenceSpace('viewer');
-    const rays = [[0,0],[.3,.2],[-.3,.2],[.3,-.2],[-.3,-.2],[0,.4],[0,-.4],[.5,0],[-.5,0]];
-    hitSources = (await Promise.all(rays.map(([x,y]) =>
-      session.requestHitTestSource({space:viewer, offsetRay:new XRRay(new DOMPoint(0,0,0), {x, y, z:-1, w:0})}).catch(()=>null)
-    ))).filter(Boolean);
-    session.addEventListener('select', fire);
-    session.addEventListener('end', () => { hitSources=[]; arSession=null; endGame(); });
-    room.visible = false; dots.visible = true; scene.background = null;
-    clearPatches(); planeSeen = new Map(); floorFound = false; arFrame.init = false;
-    beginGame('ar');
-    scanning = true; scanT = 0; scanBar.style.display = 'block';
-    say('Slowly look around your room — floor, walls and furniture');
+    const viewer=await session.requestReferenceSpace('viewer');
+    const rays=[[0,0],[.32,.22],[-.32,.22],[.32,-.32],[-.32,-.32]];
+    const sources=await Promise.all(rays.map(([x,y])=>session.requestHitTestSource({space:viewer,offsetRay:new XRRay(new DOMPoint(0,0,0),{x,y,z:-1,w:0})}).catch(()=>null)));
+    if(arSession===session)hitSources=sources.filter(Boolean);
   }catch(err){
-    $('arNote').textContent = 'Could not start AR: ' + (err && err.message || err);
-  }
+    if(session){try{await session.end();}catch(e){}if(mode==='ar')endGame();}
+    $('arNote').textContent='Could not start AR: '+(err && err.message || err);
+  }finally{startingAR=false;$('arBtn').disabled=false;$('pvBtn').disabled=false;}
 }
 
 // ---------- preview mode ----------
 let yaw = 0, pitch = 0, look = null;
 function startPreview(){
   audio();
-  buildRoom(); room.visible = true; dots.visible = false;
+  if(startingAR || mode)return;
+  buildRoom(); room.visible = true; planeSeen.clear();planeDebugDirty=true;
   scene.background = new THREE.Color(0x14112b);
   camera.position.set(0,1.45,1.4); yaw = 0; pitch = -.12; applyLook();
   floorY = 0; ceilY = 2.5; floorFound = true;
@@ -496,29 +708,36 @@ addEventListener('pointerup', () => { if(look && look.moved < 8) fire(); look = 
 addEventListener('keydown', e => { if(e.code==='Space' && mode){ e.preventDefault(); fire(); } });
 
 function beginGame(m){
-  mode = m;
-  for(const b of blocks) scene.remove(b.mesh); blocks.length = 0;
-  $('start').classList.add('hide'); $('hud').classList.add('on');
-  renderUI();
+  mode=m;poseReady=false;scanning=false;scanT=0;spawnT=0;cool=0;bonkCooldown=0;
+  visibleCount=0;emptyViewT=0;noSpawnT=0;lastFrameTime=null;debugT=0;frames=0;frameSeconds=0;
+  for(const b of blocks)scene.remove(b.mesh);blocks.length=0;clearFx();
+  locked=false;$('xhair').classList.remove('lock');
+  $('start').classList.add('hide');$('hud').classList.add('on');setDebug(debugEnabled);renderUI();
 }
 function endGame(){
-  mode = null; scanning = false;
-  for(const b of blocks) scene.remove(b.mesh); blocks.length = 0;
-  $('hud').classList.remove('on'); $('start').classList.remove('hide');
-  renderer.setSize(innerWidth, innerHeight);
+  mode=null;poseReady=false;scanning=false;scanBar.style.display='none';lastFrameTime=null;
+  for(const b of blocks)scene.remove(b.mesh);blocks.length=0;clearFx();
+  $('hud').classList.remove('on');$('start').classList.remove('hide');room.visible=false;
+  clearPatches();planeSeen.clear();planeDebugDirty=true;scene.background=null;look=null;
+  if(!renderer.xr.isPresenting)renderer.setSize(innerWidth,innerHeight);
 }
 
-renderer.setAnimationLoop((t, frame) => {
-  const dt = Math.min(clock.getDelta(), .05);
-  if(frame && mode==='ar') arFrame(frame);
-  else if(mode==='preview'){ aimO.copy(camera.position); aimQ.copy(camera.quaternion); }
-  if(mode) update(dt);
-  updateFx(dt);
-  renderer.render(scene, camera);
+renderer.setAnimationLoop((t,frame)=>{
+  if(!mode)return;
+  const elapsed=lastFrameTime===null?1/60:Math.max(0,Math.min((t-lastFrameTime)/1000,.5));lastFrameTime=t;
+  const dt=Math.min(elapsed,.05);
+  if(frame && mode==='ar')arFrame(frame,t);
+  else if(mode==='preview'){
+    aimO.copy(camera.position);aimQ.copy(camera.quaternion);projection.copy(camera.projectionMatrix);updateAim();poseReady=true;
+  }else poseReady=false;
+  if(poseReady)update(dt,elapsed);
+  else if(locked){locked=false;$('xhair').classList.remove('lock');}
+  updateFx(dt);updateDebug(dt,elapsed);
+  renderer.render(scene,camera);
 });
-addEventListener('resize', () => {
-  if(renderer.xr.isPresenting) return;
-  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+addEventListener('resize',()=>{
+  if(renderer.xr.isPresenting)return;
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);
 });
 
 // ---------- board UI ----------
@@ -552,7 +771,7 @@ function addLetter(ch){
   dest.classList.add('arriving');
   const f = document.createElement('div'); f.className='tile flyer'; f.style.background=tier(VAL[ch]); f.textContent=ch;
   Object.assign(f.style, {left:(x.left+x.width/2-36)+'px', top:(x.top+x.height/2-36)+'px', width:'72px', height:'72px'});
-  document.body.appendChild(f);
+  $('hud').appendChild(f);
   requestAnimationFrame(() => requestAnimationFrame(() => Object.assign(f.style, {left:r.left+'px', top:r.top+'px', width:r.width+'px', height:r.height+'px'})));
   setTimeout(() => { f.remove(); const d=$('board').querySelector(`[data-id="${t.id}"]`); d && d.classList.remove('arriving'); }, 380);
 }
@@ -583,7 +802,7 @@ addEventListener('pointermove', e => {
   if(!drag) return;
   if(!drag.moved && Math.hypot(e.clientX-drag.x0, e.clientY-drag.y0) > 8){
     drag.moved = true; drag.el.classList.add('lift');
-    drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.remove('lift'); drag.ghost.classList.add('ghost'); document.body.appendChild(drag.ghost);
+    drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.remove('lift'); drag.ghost.classList.add('ghost'); $('hud').appendChild(drag.ghost);
   }
   if(drag.moved){
     drag.ghost.style.left = e.clientX+'px'; drag.ghost.style.top = e.clientY+'px';
@@ -622,7 +841,8 @@ $('submit').onclick = () => {
 };
 $('fire').onclick = e => { e.stopPropagation(); fire(); };
 $('fire').addEventListener('pointerup', e => e.stopPropagation());
-$('exit').onclick = () => { if(arSession) arSession.end(); else endGame(); };
+$('exit').onclick = () => { if(arSession) arSession.end().catch(()=>endGame()); else endGame(); };
+$('debugBtn').onclick = () => setDebug(!debugEnabled);
 // stop taps on the UI from also firing in AR
 document.querySelectorAll('.ui').forEach(el => el.addEventListener('beforexrselect', e => e.preventDefault()));
 
