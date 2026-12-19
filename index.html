@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Letter Blaster AR</title>
+<meta name="claude:search" content="An augmented reality word game for Android phones. Letter blocks float around your real room, bounce off detected walls and furniture, and you aim your phone to blast them. Blasted letters land on a nine-tile board where you drag them into words for points. Includes a non-AR preview room. Similar to a word-shooter arcade game mixed with Scrabble.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--night:#14112b;--deep:#0c0a1d;--ink:#f6f3ff;--sun:#ffd23f;--sky:#3ec1d3;--coral:#ff5d73;--grape:#b388ff;--tileink:#1a1633}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--deep);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+canvas{display:block;position:fixed;inset:0;touch-action:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#start{position:fixed;inset:0;z-index:20;display:grid;grid-template-rows:1fr auto;background:radial-gradient(120% 80% at 50% 10%,#2b2160 0%,var(--night) 55%,var(--deep) 100%);overflow:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#start.hide{display:none}
+.sky{position:relative;overflow:hidden}
+.fb{position:absolute;width:64px;height:64px;border-radius:10px;display:grid;place-items:center;font:38px Bungee,Impact,sans-serif;color:var(--tileink);box-shadow:inset 0 -6px 0 rgba(0,0,0,.22),0 10px 30px rgba(0,0,0,.4);animation:drift 7s ease-in-out infinite alternate}
+.fb small{position:absolute;right:6px;bottom:2px;font:700 12px Rubik,sans-serif}
+@keyframes drift{from{transform:translate(0,0) rotate(-8deg)}to{transform:translate(18px,-26px) rotate(10deg)}}
+.reticle{position:absolute;left:50%;top:52%;width:90px;height:90px;margin:-45px;border:3px solid var(--sky);border-radius:50%;box-shadow:0 0 24px rgba(62,193,211,.6)}
+.reticle::before,.reticle::after{content:"";position:absolute;background:var(--sky)}
+.reticle::before{left:50%;top:-16px;bottom:-16px;width:3px;margin-left:-1.5px}
+.reticle::after{top:50%;left:-16px;right:-16px;height:3px;margin-top:-1.5px}
+.panel{padding:20px 20px 28px;max-width:520px;width:100%;margin:0 auto}
+.panel h1{font:44px/1.02 Bungee,Impact,sans-serif;margin:0 0 6px;color:var(--sun)}
+.panel p{margin:0 0 16px;color:#cfc8f2}
+.big{display:block;width:100%;min-height:56px;border-radius:14px;font-weight:800;font-size:18px;margin-top:10px}
+#arBtn{background:var(--sun);color:var(--tileink);box-shadow:0 5px 0 #c99a00}
+#arBtn:disabled{background:#3a345e;color:#8d86b5;box-shadow:none;cursor:default}
+#pvBtn{background:transparent;color:var(--ink);border:2px solid #4b4382}
+#arNote{font-size:14px;color:#a59dd4;margin-top:12px;min-height:1.4em}
+</style>
+<section id="start">
+  <div class="sky" aria-hidden="true">
+    <div class="fb" style="left:8%;top:18%;background:var(--sun)">W<small>4</small></div>
+    <div class="fb" style="left:64%;top:10%;background:var(--sky);animation-delay:-2s">O<small>1</small></div>
+    <div class="fb" style="left:72%;top:58%;background:var(--coral);animation-delay:-4s">R<small>1</small></div>
+    <div class="fb" style="left:14%;top:62%;background:var(--grape);animation-delay:-1s">D<small>2</small></div>
+    <div class="fb" style="left:40%;top:30%;background:var(--sun);width:52px;height:52px;font-size:30px;animation-delay:-5s">Z<small>10</small></div>
+    <div class="reticle"></div>
+  </div>
+  <div class="panel">
+    <h1>Letter Blaster</h1>
+    <p>Letters drift around your room and bounce off the walls and furniture. Aim with your phone, blast them, then drag letters from your board to spell words.</p>
+    <button id="arBtn" class="big" disabled>Checking for AR…</button>
+    <button id="pvBtn" class="big">Play preview room</button>
+    <div id="arNote"></div>
+  </div>
+</section>
+
+<style>
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none;display:none;flex-direction:column;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) 10px calc(env(safe-area-inset-bottom) + 10px)}
+#hud.on{display:flex}
+.ui{pointer-events:auto}
+.top{display:flex;align-items:center;gap:8px}
+.chip{background:rgba(12,10,29,.72);backdrop-filter:blur(6px);border-radius:12px;padding:6px 12px;font-weight:800}
+.chip b{font:22px Bungee,Impact,sans-serif;color:var(--sun);font-weight:400;margin-left:4px}
+.chip span{font-size:12px;color:#a59dd4;font-weight:600;display:block;line-height:1}
+#exit{margin-left:auto;background:rgba(12,10,29,.72);color:var(--ink);border-radius:12px;min-width:44px;min-height:44px;font-weight:800;padding:0 14px}
+#msg{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 74px);transform:translateX(-50%);background:rgba(12,10,29,.8);border-radius:12px;padding:8px 14px;font-weight:600;text-align:center;max-width:90vw;transition:opacity .3s}
+#msg:empty{opacity:0}
+#scan{width:180px;height:8px;border-radius:4px;background:#3a345e;margin:8px auto 0;overflow:hidden;display:none}
+#scan i{display:block;height:100%;width:0;background:var(--sky);transition:width .2s}
+#xhair{position:absolute;left:50%;top:42%;width:64px;height:64px;margin:-32px;border:3px solid rgba(255,255,255,.85);border-radius:50%;transition:border-color .1s,transform .1s}
+#xhair::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff}
+#xhair.lock{border-color:var(--coral);transform:scale(.85)}
+#fire{position:absolute;right:14px;top:calc(42% + 70px);width:84px;height:84px;border-radius:50%;background:var(--coral);color:#fff;font:16px Bungee,Impact,sans-serif;box-shadow:0 6px 0 #b3253a,0 8px 24px rgba(0,0,0,.4)}
+#fire:active{transform:translateY(4px);box-shadow:0 2px 0 #b3253a}
+.tray{background:rgba(12,10,29,.82);backdrop-filter:blur(8px);border-radius:18px;padding:10px;display:grid;gap:8px}
+.row{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px}
+.slot{aspect-ratio:1;border-radius:8px;border:2px dashed #3a345e;position:relative}
+#word{min-height:44px;border-radius:12px;background:rgba(255,255,255,.06);padding:4px;display:flex;gap:4px;align-items:center;border:2px solid transparent;transition:border-color .15s}
+#word.ok{border-color:#47d18c}
+#word.hot,#board.hot,#trash.hot{outline:3px solid var(--sky)}
+#word .hint{color:#8d86b5;font-size:14px;padding-left:6px}
+#word .tile{width:calc((100% - 32px)/9);flex:none}
+.tile{aspect-ratio:1;border-radius:8px;display:grid;place-items:center;font:clamp(18px,6vw,28px) Bungee,Impact,sans-serif;color:var(--tileink);position:relative;touch-action:none;box-shadow:inset 0 -4px 0 rgba(0,0,0,.22);cursor:grab}
+.tile small{position:absolute;right:3px;bottom:0;font:700 10px Rubik,sans-serif}
+.tile.lift{opacity:.25}
+.tile.arriving{opacity:0}
+.ghost{position:fixed;z-index:50;pointer-events:none;width:52px;transform:translate(-50%,-60%) scale(1.15);box-shadow:0 10px 24px rgba(0,0,0,.5)}
+.flyer{position:fixed;z-index:50;pointer-events:none;transition:left .35s cubic-bezier(.3,.7,.3,1),top .35s cubic-bezier(.3,.7,.3,1),width .35s,height .35s}
+.acts{display:grid;grid-template-columns:1fr 2fr 1fr;gap:8px}
+.acts button{min-height:46px;border-radius:12px;font-weight:800}
+#clear{background:#2c2652;color:var(--ink)}
+#submit{background:#3a345e;color:#8d86b5}
+#submit.ok{background:#47d18c;color:#062615;box-shadow:0 4px 0 #2a9a61}
+#trash{background:#2c2652;color:#ff9aa8}
+.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-8px)}50%{transform:translateX(8px)}75%{transform:translateX(-4px)}}
+#pop{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);font:34px Bungee,Impact,sans-serif;color:var(--sun);text-shadow:0 4px 0 #000;opacity:0;pointer-events:none}
+#pop.go{animation:pop 1.1s ease-out}
+@keyframes pop{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}20%{opacity:1;transform:translate(-50%,-50%) scale(1.1)}100%{opacity:0;transform:translate(-50%,-120%) scale(1)}}
+</style>
+<div id="hud">
+  <div class="top">
+    <div class="chip ui"><span>Score</span><b id="score">0</b></div>
+    <div class="chip ui"><span>Best</span><b id="best">0</b></div>
+    <button id="exit" class="ui">Exit</button>
+  </div>
+  <div id="msg"></div>
+  <div id="xhair"></div>
+  <div id="pop"></div>
+  <button id="fire" class="ui" aria-label="Fire">Blast</button>
+  <div class="tray ui" id="tray">
+    <div id="word" data-zone="word"><span class="hint">Drag letters here to spell</span></div>
+    <div class="acts">
+      <button id="clear">Clear</button>
+      <button id="submit">Submit</button>
+      <button id="trash" data-zone="trash">Trash</button>
+    </div>
+    <div class="row" id="board" data-zone="board"></div>
+  </div>
+</div>
+
+<script src="words.js"></script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+{
+const $ = id => document.getElementById(id);
+const DICT = new Set((window.WORDS || '').split(' '));
+
+// ---------- letters ----------
+const VAL = {A:1,B:3,C:3,D:2,E:1,F:4,G:2,H:4,I:1,J:8,K:5,L:1,M:3,N:1,O:1,P:3,Q:10,R:1,S:1,T:1,U:1,V:4,W:4,X:8,Y:4,Z:10};
+const BAG = [];
+'E12A9I9O8N6R6T6L4S4U4D4G3B2C2M2P2F2H2V2W2Y2K1J1X1Q1Z1'.replace(/([A-Z])(\d+)/g,(_,c,n)=>{for(let i=0;i<+n;i++)BAG.push(c)});
+const VOW = 'AEIOU';
+const tier = v => v===1?'#ffd23f':v<=3?'#3ec1d3':v<=5?'#ff8a5c':'#b388ff';
+const MULT = [0,0,0,1,1.5,2,2.5,3,3.5,4];
+const wordPoints = w => Math.round(w.reduce((s,t)=>s+VAL[t.ch],0) * (MULT[w.length]||4));
+
+// ---------- state ----------
+let score=0, best=0, rack=[], word=[], nextId=1;
+try{ best = +localStorage.getItem('lb-best')||0 }catch(e){}
+const CAP = 9;
+
+// ---------- audio ----------
+let ac=null;
+function audio(){ try{ ac = ac || new (window.AudioContext||window.webkitAudioContext)(); if(ac.state==='suspended') ac.resume(); }catch(e){} }
+function tone(type,f0,f1,dur,vol=.15,delay=0){
+  if(!ac) return; const t=ac.currentTime+delay, o=ac.createOscillator(), g=ac.createGain();
+  o.type=type; o.frequency.setValueAtTime(f0,t); o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t+dur);
+}
+const sZap=()=>tone('square',1200,140,.16,.08), sBoom=()=>tone('triangle',260,40,.3,.25),
+      sBonk=()=>tone('sine',420,180,.08,.05), sDing=()=>{tone('sine',660,660,.15,.15);tone('sine',990,990,.25,.15,.1)},
+      sNope=()=>tone('sawtooth',160,90,.2,.08);
+const buzz = ms => { try{ navigator.vibrate && navigator.vibrate(ms) }catch(e){} };
+
+// ---------- three ----------
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .02, 40);
+camera.rotation.order = 'YXZ';
+scene.add(new THREE.HemisphereLight(0xffffff, 0x554477, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1,3,2); scene.add(sun);
+
+const S = .22, R = S/2;
+const boxGeo = new THREE.BoxGeometry(S,S,S);
+const texCache = {};
+function matFor(ch){
+  if(texCache[ch]) return texCache[ch];
+  const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d'), v=VAL[ch];
+  g.fillStyle=tier(v); g.fillRect(0,0,256,256);
+  g.strokeStyle='rgba(0,0,0,.25)'; g.lineWidth=18; g.strokeRect(9,9,238,238);
+  g.fillStyle='#1a1633'; g.textAlign='center'; g.textBaseline='middle';
+  g.font='160px Bungee, Impact, sans-serif'; g.fillText(ch,128,136);
+  g.font='800 46px Rubik, sans-serif'; g.textAlign='right'; g.fillText(String(v),230,212);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4;
+  return texCache[ch]=new THREE.MeshStandardMaterial({map:t, emissive:0xffffff, emissiveMap:t, emissiveIntensity:.3, roughness:.55});
+}
+
+// ---------- surfaces (patches) ----------
+// Each patch is a small disc: point p, normal n, radius r. Blocks bounce off them.
+const patches = [];
+const MAXP = 700;
+const dotGeo = new THREE.CircleGeometry(.022, 10);
+const dots = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial({color:0x3ec1d3, transparent:true, opacity:.55, depthWrite:false}), MAXP);
+dots.count = 0; dots.frustumCulled = false; scene.add(dots);
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1,1,1), _z = new THREE.Vector3(0,0,1);
+function addPatch(p, n, r=.3, show=true){
+  for(const q of patches) if(q.p.distanceToSquared(p) < .045 && q.n.dot(n) > .8) return false;
+  if(patches.length >= MAXP) return false;
+  patches.push({p:p.clone(), n:n.clone().normalize(), r});
+  if(show){ _q.setFromUnitVectors(_z, n); _m.compose(p.clone().addScaledVector(n,.005), _q, _one); dots.setMatrixAt(dots.count++, _m); dots.instanceMatrix.needsUpdate = true; }
+  return true;
+}
+function clearPatches(){ patches.length = 0; dots.count = 0; }
+// First patch hit along a segment (t in 0..1), used to keep spawns on our side of walls
+const _v = new THREE.Vector3();
+function segHit(o, end){
+  const d = _v.subVectors(end, o); let best = 1;
+  for(const P of patches){
+    const den = d.dot(P.n); if(Math.abs(den) < 1e-4) continue;
+    const t = P.p.clone().sub(o).dot(P.n) / den;
+    if(t <= 0 || t >= best) continue;
+    const hit = o.clone().addScaledVector(d,t);
+    if(hit.distanceTo(P.p) < P.r) best = t;
+  }
+  return best;
+}
+
+// ---------- preview room ----------
+const room = new THREE.Group(); scene.add(room);
+function box(w,h,d,x,y,z,color){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color, roughness:.9})); m.position.set(x,y,z); room.add(m); return m; }
+function boxPatches(min, max, inward){
+  const step=.25;
+  for(let a=0;a<3;a++) for(const s of [-1,1]){
+    const b=(a+1)%3, c=(a+2)%3;
+    const n = new THREE.Vector3(); n.setComponent(a, inward ? -s : s);
+    const plane = s<0 ? min.getComponent(a) : max.getComponent(a);
+    const lb=max.getComponent(b)-min.getComponent(b), lc=max.getComponent(c)-min.getComponent(c);
+    const nb=Math.max(1,Math.round(lb/step)), nc=Math.max(1,Math.round(lc/step));
+    const r = Math.min(.3, Math.max(lb/nb, lc/nc)*.75);
+    for(let i=0;i<nb;i++) for(let j=0;j<nc;j++){
+      const p=new THREE.Vector3(); p.setComponent(a,plane);
+      p.setComponent(b, min.getComponent(b)+lb*(i+.5)/nb); p.setComponent(c, min.getComponent(c)+lc*(j+.5)/nc);
+      patches.push({p, n:n.clone(), r});
+    }
+  }
+}
+function buildRoom(){
+  room.clear();
+  const W=6, H=2.6;
+  const floor = box(W,.02,W,0,-.01,0,0x6b4f3a);
+  box(W,H,.02,0,H/2,-W/2,0x4a5d9a); box(W,H,.02,0,H/2,W/2,0x4a5d9a);
+  box(.02,H,W,-W/2,H/2,0,0x55689f); box(.02,H,W,W/2,H/2,0,0x55689f);
+  box(W,.02,W,0,H,0,0x2a2f55);
+  box(2.2,.45,.9, 0,.225,-2.4, 0xc0504d); box(2.2,.5,.22, 0,.7,-2.84, 0xa8423f);   // couch
+  box(1.2,.06,.7, 1.6,.75,.6, 0xd9a35b); [[-.5,-.28],[.5,-.28],[-.5,.28],[.5,.28]].forEach(([x,z])=>box(.06,.72,.06,1.6+x,.36,.6+z,0x8a6233)); // table
+  box(.5,1.8,.4, -2.7,.9,1.4, 0x5c7d5a);  // bookshelf
+  box(.9,.06,.9, -1.4,.03,1.6, 0xe8d9c0);  // rug-ish
+  clearPatches();
+  boxPatches(new THREE.Vector3(-W/2,0,-W/2), new THREE.Vector3(W/2,H,W/2), true);
+  boxPatches(new THREE.Vector3(-1.1,0,-2.85), new THREE.Vector3(1.1,.45,-1.95), false);
+  boxPatches(new THREE.Vector3(-1.1,.45,-2.95), new THREE.Vector3(1.1,.95,-2.73), false);
+  boxPatches(new THREE.Vector3(1.0,.72,.25), new THREE.Vector3(2.2,.78,.95), false);
+  boxPatches(new THREE.Vector3(-2.95,0,1.2), new THREE.Vector3(-2.45,1.8,1.6), false);
+}
+
+// ---------- blocks & fx ----------
+const blocks = [], fx = [];
+let floorY = 0, floorFound = false, ceilY = 2.5;
+const aimO = new THREE.Vector3(), aimQ = new THREE.Quaternion(), aimD = new THREE.Vector3();
+function pickLetter(){
+  const inPlay = rack.map(t=>t.ch).concat(word.map(t=>t.ch), blocks.map(b=>b.ch)).join('');
+  const vowels = [...inPlay].filter(c=>VOW.includes(c)).length;
+  if(vowels < 3 && Math.random() < .6) return VOW[Math.floor(Math.random()*5)];
+  return BAG[Math.floor(Math.random()*BAG.length)];
+}
+function spawn(){
+  const ch = pickLetter();
+  const mesh = new THREE.Mesh(boxGeo, matFor(ch));
+  const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(aimQ);
+  const ang = Math.atan2(fwd.z, fwd.x) + (Math.random()-.5)*2.4, dist = 1.2 + Math.random()*1.6;
+  const pos = new THREE.Vector3(aimO.x + Math.cos(ang)*dist, floorY + .6 + Math.random()*1.3, aimO.z + Math.sin(ang)*dist);
+  const t = segHit(aimO, pos); if(t < 1) pos.lerpVectors(aimO, pos, Math.max(.35, t*.7));
+  pos.y = Math.max(floorY + R + .1, Math.min(ceilY - R, pos.y));
+  mesh.position.copy(pos); mesh.scale.setScalar(.01);
+  const vel = new THREE.Vector3(Math.random()-.5, (Math.random()-.5)*.4, Math.random()-.5).normalize().multiplyScalar(.25+Math.random()*.25);
+  const spin = new THREE.Vector3(Math.random()-.5, Math.random()-.5, Math.random()-.5).multiplyScalar(1.4);
+  scene.add(mesh);
+  blocks.push({ch, mesh, vel, spin, age:0, lastBonk:0});
+}
+const ringGeo = new THREE.RingGeometry(.06,.085,24);
+function bounceFx(p, n){
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({color:0x3ec1d3, transparent:true, side:THREE.DoubleSide, depthWrite:false}));
+  m.position.copy(p); m.quaternion.setFromUnitVectors(_z, n); scene.add(m);
+  fx.push({m, life:.45, max:.45, kind:'ring'});
+}
+const bitGeo = new THREE.BoxGeometry(.03,.03,.03);
+function explode(p, color){
+  const mat = new THREE.MeshBasicMaterial({color, transparent:true});
+  for(let i=0;i<16;i++){
+    const m = new THREE.Mesh(bitGeo, mat); m.position.copy(p); scene.add(m);
+    fx.push({m, life:.7, max:.7, kind:'bit', v:new THREE.Vector3(Math.random()-.5,Math.random()-.2,Math.random()-.5).normalize().multiplyScalar(1+Math.random()*1.5)});
+  }
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(.12,16,12), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, depthWrite:false}));
+  flash.position.copy(p); scene.add(flash); fx.push({m:flash, life:.18, max:.18, kind:'flash'});
+}
+const beamGeo = new THREE.CylinderGeometry(.006,.006,1,6,1,true); beamGeo.translate(0,.5,0); beamGeo.rotateX(Math.PI/2);
+function laser(from, to){
+  const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({color:0xff5d73, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
+  m.position.copy(from); m.lookAt(to); m.scale.set(1,1,from.distanceTo(to)); scene.add(m);
+  fx.push({m, life:.14, max:.14, kind:'beam'});
+}
+function killFx(f){ scene.remove(f.m); if(f.kind!=='bit') f.m.material.dispose(); }
+
+// ---------- aiming & firing ----------
+let cool = 0;
+function aimTarget(){
+  aimD.set(0,0,-1).applyQuaternion(aimQ);
+  let hit=null, bestT=Infinity;
+  for(const b of blocks){
+    const v = b.mesh.position.clone().sub(aimO), t = v.dot(aimD);
+    if(t <= .1) continue;
+    const d2 = v.lengthSq() - t*t, rad = .15 + t*.02; // a little aim assist at range
+    if(d2 < rad*rad && t < bestT){ bestT=t; hit=b; }
+  }
+  return hit;
+}
+function fire(){
+  if(!mode || cool > 0 || scanning) return;
+  cool = .22; audio(); sZap();
+  const target = aimTarget();
+  const from = aimO.clone().add(new THREE.Vector3(.04,-.07,-.1).applyQuaternion(aimQ));
+  const to = target ? target.mesh.position.clone() : aimO.clone().addScaledVector(aimD, 6);
+  laser(from, to);
+  if(!target) return;
+  if(rack.length + word.length >= CAP){
+    target.vel.addScaledVector(aimD, .8); sNope(); buzz(15);
+    say('Board full! Spell a word or drag a letter to Trash', 2200); return;
+  }
+  explode(target.mesh.position, new THREE.Color(tier(VAL[target.ch])));
+  scene.remove(target.mesh); blocks.splice(blocks.indexOf(target),1);
+  sBoom(); buzz(35);
+  addLetter(target.ch);
+}
+
+// ---------- game loop ----------
+let mode = null, scanning = false, scanT = 0, spawnT = 0;
+const clock = new THREE.Clock();
+const TARGET_BLOCKS = 8;
+function update(dt){
+  cool = Math.max(0, cool-dt);
+  if(scanning){
+    scanT += dt;
+    const prog = Math.min(1, patches.length/40);
+    scanBar.firstElementChild.style.width = (prog*100)+'%';
+    if((prog >= 1 && floorFound) || scanT > 14){ scanning=false; scanBar.style.display='none'; say('Blast the letters!', 1800); }
+  }
+  if(!scanning){
+    spawnT -= dt;
+    if(blocks.length < TARGET_BLOCKS && spawnT <= 0){ spawn(); spawnT = .6; }
+  }
+  const tmp = new THREE.Vector3();
+  for(const b of blocks){
+    const p = b.mesh.position;
+    b.age += dt; b.lastBonk -= dt;
+    if(b.age < .4) b.mesh.scale.setScalar(Math.min(1, b.age/.4));
+    // gentle wander
+    b.vel.x += (Math.random()-.5)*.3*dt; b.vel.y += (Math.random()-.5)*.15*dt; b.vel.z += (Math.random()-.5)*.3*dt;
+    const sp = b.vel.length(); if(sp > .6) b.vel.multiplyScalar(.6/sp); if(sp < .18) b.vel.multiplyScalar(.18/Math.max(sp,1e-3));
+    p.addScaledVector(b.vel, dt);
+    b.mesh.rotation.x += b.spin.x*dt; b.mesh.rotation.y += b.spin.y*dt; b.mesh.rotation.z += b.spin.z*dt;
+    // bounce off real (or preview) surfaces
+    for(const P of patches){
+      tmp.subVectors(p, P.p); const d = tmp.dot(P.n);
+      if(d >= R || d < -.25) continue;
+      tmp.addScaledVector(P.n, -d);
+      if(tmp.length() > P.r) continue;
+      const vn = b.vel.dot(P.n);
+      if(vn < 0){
+        b.vel.addScaledVector(P.n, -2*vn);
+        b.spin.multiplyScalar(-1).add(new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5));
+        p.addScaledVector(P.n, R-d);
+        if(b.lastBonk <= 0){ bounceFx(p.clone().addScaledVector(P.n,-R+.01), P.n); sBonk(); b.lastBonk=.3; }
+      }
+    }
+    // soft limits: floor, ceiling, distance from player
+    if(p.y < floorY + R){ p.y = floorY + R; b.vel.y = Math.abs(b.vel.y); }
+    if(p.y > ceilY - R){ p.y = ceilY - R; b.vel.y = -Math.abs(b.vel.y); }
+    const dx = p.x-aimO.x, dz = p.z-aimO.z, hd = Math.hypot(dx,dz);
+    if(hd > 3.4){ b.vel.x -= dx/hd*.8*dt; b.vel.z -= dz/hd*.8*dt; }
+    if(hd < .5){ b.vel.x += dx/(hd||1)*.8*dt; b.vel.z += dz/(hd||1)*.8*dt; }
+  }
+  $('xhair').classList.toggle('lock', !scanning && !!aimTarget());
+}
+function updateFx(dt){
+  for(let i=fx.length-1;i>=0;i--){
+    const f = fx[i]; f.life -= dt; const k = Math.max(0, f.life/f.max);
+    if(f.kind==='bit'){ f.v.y -= 3*dt; f.m.position.addScaledVector(f.v, dt); f.m.material.opacity = k; f.m.rotation.x += 8*dt; }
+    else if(f.kind==='ring'){ f.m.scale.setScalar(1 + (1-k)*1.8); f.m.material.opacity = k; }
+    else if(f.kind==='flash'){ f.m.scale.setScalar(1 + (1-k)*2); f.m.material.opacity = k; }
+    else f.m.material.opacity = k;
+    if(f.life <= 0){ killFx(f); fx.splice(i,1); }
+  }
+}
+
+// ---------- AR ----------
+let hitSources = [], planeSeen = new Map(), arSession = null;
+function arFrame(frame){
+  const ref = renderer.xr.getReferenceSpace();
+  const pose = frame.getViewerPose(ref);
+  if(!pose) return;
+  const t = pose.transform;
+  aimO.set(t.position.x, t.position.y, t.position.z);
+  aimQ.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
+  if(!floorFound && !arFrame.init){ floorY = aimO.y - 1.4; ceilY = floorY + 2.5; arFrame.init = true; }
+  // hit tests along several rays from the phone map surfaces as you look around
+  for(const src of hitSources){
+    const res = frame.getHitTestResults(src);
+    if(!res.length) continue;
+    const hp = res[0].getPose(ref); if(!hp) continue;
+    const m = hp.transform.matrix;
+    const p = new THREE.Vector3(m[12],m[13],m[14]);
+    if(p.distanceTo(aimO) > 6) continue;
+    const n = new THREE.Vector3(m[4],m[5],m[6]).normalize();
+    noteSurface(p, n);
+  }
+  // plane detection (if the browser provides it) fills in whole surfaces at once
+  if(frame.detectedPlanes){
+    frame.detectedPlanes.forEach(plane=>{
+      if(planeSeen.get(plane) === plane.lastChangedTime) return;
+      planeSeen.set(plane, plane.lastChangedTime);
+      const pp = frame.getPose(plane.planeSpace, ref); if(!pp) return;
+      const M = new THREE.Matrix4().fromArray(pp.transform.matrix);
+      const n = new THREE.Vector3(M.elements[4],M.elements[5],M.elements[6]).normalize();
+      const poly = plane.polygon; if(!poly || poly.length < 3) return;
+      let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+      for(const q of poly){ x0=Math.min(x0,q.x); x1=Math.max(x1,q.x); z0=Math.min(z0,q.z); z1=Math.max(z1,q.z); }
+      for(let x=x0+.12;x<x1;x+=.25) for(let z=z0+.12;z<z1;z+=.25){
+        if(!inPoly(x,z,poly)) continue;
+        noteSurface(new THREE.Vector3(x,0,z).applyMatrix4(M), n);
+      }
+    });
+  }
+}
+function inPoly(x,z,poly){
+  let ins=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[i], b=poly[j];
+    if(((a.z>z)!==(b.z>z)) && (x < (b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)) ins=!ins;
+  }
+  return ins;
+}
+function noteSurface(p, n){
+  if(!addPatch(p, n)) return;
+  if(n.y > .9 && p.y < aimO.y - .6){              // floor
+    if(!floorFound || p.y < floorY){ floorY = p.y; floorFound = true; if(ceilY < floorY + 1.8) ceilY = floorY + 2.5; }
+  } else if(n.y < -.9 && p.y > aimO.y){           // ceiling
+    ceilY = Math.min(ceilY, p.y);
+  }
+}
+async function startAR(){
+  audio();
+  try{
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures:['hit-test'],
+      optionalFeatures:['dom-overlay','plane-detection'],
+      domOverlay:{root:$('hud')}
+    });
+    arSession = session;
+    renderer.xr.setReferenceSpaceType('local');
+    await renderer.xr.setSession(session);
+    const viewer = await session.requestReferenceSpace('viewer');
+    const rays = [[0,0],[.3,.2],[-.3,.2],[.3,-.2],[-.3,-.2],[0,.4],[0,-.4],[.5,0],[-.5,0]];
+    hitSources = (await Promise.all(rays.map(([x,y]) =>
+      session.requestHitTestSource({space:viewer, offsetRay:new XRRay(new DOMPoint(0,0,0), {x, y, z:-1, w:0})}).catch(()=>null)
+    ))).filter(Boolean);
+    session.addEventListener('select', fire);
+    session.addEventListener('end', () => { hitSources=[]; arSession=null; endGame(); });
+    room.visible = false; dots.visible = true; scene.background = null;
+    clearPatches(); planeSeen = new Map(); floorFound = false; arFrame.init = false;
+    beginGame('ar');
+    scanning = true; scanT = 0; scanBar.style.display = 'block';
+    say('Slowly look around your room — floor, walls and furniture');
+  }catch(err){
+    $('arNote').textContent = 'Could not start AR: ' + (err && err.message || err);
+  }
+}
+
+// ---------- preview mode ----------
+let yaw = 0, pitch = 0, look = null;
+function startPreview(){
+  audio();
+  buildRoom(); room.visible = true; dots.visible = false;
+  scene.background = new THREE.Color(0x14112b);
+  camera.position.set(0,1.45,1.4); yaw = 0; pitch = -.12; applyLook();
+  floorY = 0; ceilY = 2.5; floorFound = true;
+  beginGame('preview'); scanning = false;
+  say('Drag to look around · tap or press Blast to fire', 2600);
+}
+function applyLook(){ camera.rotation.set(pitch, yaw, 0); }
+renderer.domElement.addEventListener('pointerdown', e => { if(mode!=='preview') return; look = {x:e.clientX, y:e.clientY, moved:0}; });
+addEventListener('pointermove', e => {
+  if(!look) return;
+  const dx=e.clientX-look.x, dy=e.clientY-look.y; look.moved += Math.abs(dx)+Math.abs(dy); look.x=e.clientX; look.y=e.clientY;
+  yaw -= dx*.005; pitch = Math.max(-1.3, Math.min(1.3, pitch - dy*.005)); applyLook();
+});
+addEventListener('pointerup', () => { if(look && look.moved < 8) fire(); look = null; });
+addEventListener('keydown', e => { if(e.code==='Space' && mode){ e.preventDefault(); fire(); } });
+
+function beginGame(m){
+  mode = m;
+  for(const b of blocks) scene.remove(b.mesh); blocks.length = 0;
+  $('start').classList.add('hide'); $('hud').classList.add('on');
+  renderUI();
+}
+function endGame(){
+  mode = null; scanning = false;
+  for(const b of blocks) scene.remove(b.mesh); blocks.length = 0;
+  $('hud').classList.remove('on'); $('start').classList.remove('hide');
+  renderer.setSize(innerWidth, innerHeight);
+}
+
+renderer.setAnimationLoop((t, frame) => {
+  const dt = Math.min(clock.getDelta(), .05);
+  if(frame && mode==='ar') arFrame(frame);
+  else if(mode==='preview'){ aimO.copy(camera.position); aimQ.copy(camera.quaternion); }
+  if(mode) update(dt);
+  updateFx(dt);
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => {
+  if(renderer.xr.isPresenting) return;
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- board UI ----------
+let msgTimer = 0;
+function say(text, ms){
+  const el = $('msg'); clearTimeout(msgTimer);
+  el.textContent = text;
+  if(text) el.appendChild(scanBar);
+  if(ms) msgTimer = setTimeout(() => { el.textContent=''; }, ms);
+}
+// keep the scan bar element alive across messages
+const scanBar = document.createElement('div'); scanBar.id='scan'; scanBar.innerHTML='<i></i>'; $('msg').appendChild(scanBar);
+
+const tileHTML = t => `<div class="tile" data-id="${t.id}" style="background:${tier(VAL[t.ch])}">${t.ch}<small>${VAL[t.ch]}</small></div>`;
+function renderUI(){
+  $('score').textContent = score; $('best').textContent = best;
+  let html = '';
+  for(let i=0;i<CAP;i++) html += `<div class="slot" data-slot="${i}">${rack[i] ? tileHTML(rack[i]) : ''}</div>`;
+  $('board').innerHTML = html;
+  $('word').innerHTML = word.length ? word.map(tileHTML).join('') : '<span class="hint">Drag letters here to spell</span>';
+  const w = word.map(t=>t.ch).join('').toLowerCase();
+  const ok = word.length >= 3 && DICT.has(w);
+  $('word').classList.toggle('ok', ok);
+  $('submit').classList.toggle('ok', ok);
+  $('submit').textContent = ok ? `Submit +${wordPoints(word)}` : word.length && word.length < 3 ? '3+ letters' : 'Submit';
+}
+function addLetter(ch){
+  const t = {id:nextId++, ch}; rack.push(t); renderUI();
+  const dest = $('board').querySelector(`[data-id="${t.id}"]`); if(!dest) return;
+  const r = dest.getBoundingClientRect(), x = $('xhair').getBoundingClientRect();
+  dest.classList.add('arriving');
+  const f = document.createElement('div'); f.className='tile flyer'; f.style.background=tier(VAL[ch]); f.textContent=ch;
+  Object.assign(f.style, {left:(x.left+x.width/2-36)+'px', top:(x.top+x.height/2-36)+'px', width:'72px', height:'72px'});
+  document.body.appendChild(f);
+  requestAnimationFrame(() => requestAnimationFrame(() => Object.assign(f.style, {left:r.left+'px', top:r.top+'px', width:r.width+'px', height:r.height+'px'})));
+  setTimeout(() => { f.remove(); const d=$('board').querySelector(`[data-id="${t.id}"]`); d && d.classList.remove('arriving'); }, 380);
+}
+function take(id){
+  let i = rack.findIndex(t=>t.id===id); if(i>=0) return rack.splice(i,1)[0];
+  i = word.findIndex(t=>t.id===id); if(i>=0) return word.splice(i,1)[0];
+}
+function moveTile(id, zone, idx){
+  const t = take(id); if(!t) return;
+  if(zone==='trash'){ sNope(); return; }
+  const arr = zone==='word' ? word : rack;
+  arr.splice(Math.max(0, Math.min(arr.length, idx)), 0, t);
+}
+function insertIndex(container, x){
+  const tiles = [...container.querySelectorAll('.tile:not(.lift)')];
+  let i = 0; for(const el of tiles){ const r=el.getBoundingClientRect(); if(x > r.left + r.width/2) i++; }
+  return i;
+}
+// drag & drop (touch and mouse), tap to toggle
+let drag = null;
+const tray = $('tray');
+tray.addEventListener('pointerdown', e => {
+  const t = e.target.closest('.tile'); if(!t) return;
+  e.preventDefault(); e.stopPropagation(); audio();
+  drag = {id:+t.dataset.id, el:t, x0:e.clientX, y0:e.clientY, moved:false, ghost:null, inWord: !!t.closest('#word')};
+});
+addEventListener('pointermove', e => {
+  if(!drag) return;
+  if(!drag.moved && Math.hypot(e.clientX-drag.x0, e.clientY-drag.y0) > 8){
+    drag.moved = true; drag.el.classList.add('lift');
+    drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.remove('lift'); drag.ghost.classList.add('ghost'); document.body.appendChild(drag.ghost);
+  }
+  if(drag.moved){
+    drag.ghost.style.left = e.clientX+'px'; drag.ghost.style.top = e.clientY+'px';
+    document.querySelectorAll('.hot').forEach(el=>el.classList.remove('hot'));
+    const z = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-zone]'); z && z.classList.add('hot');
+  }
+}, {passive:true});
+addEventListener('pointerup', e => {
+  if(!drag) return;
+  const d = drag; drag = null;
+  document.querySelectorAll('.hot').forEach(el=>el.classList.remove('hot'));
+  if(d.ghost) d.ghost.remove();
+  if(!d.moved){ moveTile(d.id, d.inWord ? 'board' : 'word', d.inWord ? rack.length : word.length); renderUI(); return; }
+  const z = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-zone]');
+  if(z){
+    const zone = z.dataset.zone;
+    moveTile(d.id, zone, zone==='trash' ? 0 : insertIndex(zone==='word' ? $('word') : $('board'), e.clientX));
+  }
+  renderUI();
+});
+addEventListener('pointercancel', () => { if(drag){ drag.ghost && drag.ghost.remove(); drag=null; renderUI(); } });
+
+$('clear').onclick = () => { rack.push(...word); word = []; renderUI(); };
+$('trash').onclick = () => { if(word.length){ word = []; sNope(); renderUI(); } else say('Drag a letter onto Trash to discard it', 1800); };
+$('submit').onclick = () => {
+  const w = word.map(t=>t.ch).join('');
+  if(word.length >= 3 && DICT.has(w.toLowerCase())){
+    const pts = wordPoints(word); score += pts; word = [];
+    if(score > best){ best = score; try{ localStorage.setItem('lb-best', best) }catch(e){} }
+    const p = $('pop'); p.textContent = `${w} +${pts}`; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
+    sDing(); buzz([20,40,20]); renderUI();
+  } else if(word.length){
+    $('word').classList.remove('shake'); void $('word').offsetWidth; $('word').classList.add('shake');
+    sNope(); say(word.length < 3 ? 'Words need 3+ letters' : `“${w}” isn't in the word list`, 1600);
+  }
+};
+$('fire').onclick = e => { e.stopPropagation(); fire(); };
+$('fire').addEventListener('pointerup', e => e.stopPropagation());
+$('exit').onclick = () => { if(arSession) arSession.end(); else endGame(); };
+// stop taps on the UI from also firing in AR
+document.querySelectorAll('.ui').forEach(el => el.addEventListener('beforexrselect', e => e.preventDefault()));
+
+// ---------- start screen ----------
+$('pvBtn').onclick = startPreview;
+$('arBtn').onclick = startAR;
+(async () => {
+  let ok = false;
+  try{ ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar'); }catch(e){}
+  const b = $('arBtn');
+  if(ok){ b.disabled = false; b.textContent = 'Start AR'; }
+  else {
+    b.textContent = 'AR not available here';
+    $('arNote').textContent = window.self !== window.top
+      ? 'AR needs Chrome on an ARCore Android phone, with this page opened directly in the browser (not inside another app).'
+      : 'AR needs Chrome on an ARCore-supported Android phone.';
+  }
+})();
+document.fonts && document.fonts.load('160px Bungee').catch(()=>{});
+
+// keep score and board across page reloads
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({score, best, rack, word, nextId}));
+const boot = d => { if(d && d.rack){ score=d.score|0; best=Math.max(best,d.best|0); rack=d.rack; word=d.word||[]; nextId=d.nextId||100; } renderUI(); };
+hot?.ready ? hot.ready(boot) : boot(hot?.data);
+}
+</script>
+</body>
+</html>
