@@ -72,8 +72,26 @@ canvas{display:block;position:fixed;inset:0;touch-action:none}
 #debugInfo[hidden]{display:none}
 #msg{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 74px);transform:translateX(-50%);background:rgba(12,10,29,.8);border-radius:12px;padding:8px 14px;font-weight:600;text-align:center;max-width:90vw;transition:opacity .3s}
 #msg:empty{opacity:0}
-#scan{width:180px;height:8px;border-radius:4px;background:#3a345e;margin:8px auto 0;overflow:hidden;display:none}
-#scan i{display:block;height:100%;width:0;background:var(--sky);transition:width .2s}
+/* The scan is a lightweight DOM overlay over the world-space survey tiles. */
+#scanPanel{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 16px);left:50%;transform:translateX(-50%);width:min(420px,calc(100% - 28px));background:rgba(12,10,29,.94);border:1px solid rgba(85,224,219,.55);border-radius:20px;padding:16px;box-shadow:0 10px 32px rgba(0,0,0,.24)}
+#scanPanel[hidden]{display:none}
+.scanHead{display:flex;align-items:center;gap:10px}
+.scanHead h2{margin:0;font:22px/1.1 Bungee,Impact,sans-serif;color:var(--ink)}
+.scanBeacon{width:11px;height:11px;border:2px solid #82fff2;border-radius:50%;background:#3ec1d3;box-shadow:0 0 0 4px rgba(62,193,211,.17),0 0 12px #3ec1d3;flex:none}
+#scanPercent{margin-left:auto;color:#82fff2;font:18px Bungee,Impact,sans-serif}
+#scanHint{font-size:14px;margin:10px 0 13px;color:#d3cdec;min-height:2.8em}
+.scanTrack{height:8px;border-radius:5px;background:#34304d;overflow:hidden}
+#scanFill{display:block;height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,#3ec1d3,#85ffe0);transition:width .25s ease-out}
+.scanStats{display:flex;justify-content:space-between;gap:10px;margin:9px 0 14px;color:#b7b0d7;font-size:12px;font-weight:600}
+#scanAreas,#scanFloor{color:#ebfff9}
+#scanSkip{width:100%;min-height:42px;border-radius:11px;background:#2b3651;border:1px solid #426277;color:#e9fffb;font-weight:800;font-size:14px}
+#scanSkip:disabled{opacity:.45;cursor:default}
+#hud.mapping .tray,#hud.mapping #fire{visibility:hidden;pointer-events:none}
+#hud.mapping .chip{visibility:hidden}
+#hud.mapping #xhair{width:96px;height:96px;margin:-48px;border:2px dashed rgba(130,255,242,.95);box-shadow:0 0 0 8px rgba(62,193,211,.11);animation:scanBreath 2.2s infinite ease-in-out}
+#hud.mapping #xhair::after{background:#82fff2}
+@keyframes scanBreath{50%{transform:scale(1.08);box-shadow:0 0 0 20px rgba(62,193,211,.03)}}
+@media(max-height:560px){#scanPanel{padding:10px 14px}.scanHead h2{font-size:18px}#scanHint{margin:6px 0;min-height:0}.scanStats{margin:6px 0}#hud.mapping #xhair{width:64px;height:64px;margin:-32px;top:40%}}
 #xhair{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border:3px solid rgba(255,255,255,.85);border-radius:50%;transition:border-color .1s,transform .1s}
 #xhair::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff}
 #xhair.lock{border-color:var(--coral);transform:scale(.85)}
@@ -117,6 +135,13 @@ canvas{display:block;position:fixed;inset:0;touch-action:none}
   <div id="debugInfo" hidden></div>
   <div id="xhair"></div>
   <div id="pop"></div>
+  <section id="scanPanel" class="ui" hidden aria-label="Room mapping">
+    <div class="scanHead"><span class="scanBeacon" aria-hidden="true"></span><h2>Map your room</h2><b id="scanPercent">0%</b></div>
+    <p id="scanHint" aria-live="polite">Waiting for room tracking…</p>
+    <div class="scanTrack" id="scanTrack" role="progressbar" aria-label="Room mapping progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="scanFill"></i></div>
+    <div class="scanStats"><span>Surface samples <b id="scanAreas">0</b></span><span id="scanFloor">Floor searching</span></div>
+    <button id="scanSkip" disabled>Start with current map</button>
+  </section>
   <button id="fire" class="ui" aria-label="Fire">Blast</button>
   <div class="tray ui" id="tray">
     <div id="word" data-zone="word"><span class="hint">Drag letters here to spell</span></div>
@@ -201,6 +226,7 @@ function matFor(ch){
 // A patch is an oriented disc. The spatial grid bounds duplicate checks and
 // collision queries to nearby patches, instead of scanning the full room per block.
 const patches = [], patchGrid = new Map();
+let wallSamples=0;
 const MAX_AR_PATCHES = 600, CELL = .6;
 const cellKey = (x,y,z) => `${x},${y},${z}`;
 function indexPatch(P){
@@ -227,17 +253,17 @@ function addPatch(p, n, r=.3, dedupe=true){
     for(const q of nearbyPatches(p,.22,dupCandidates))
       if(q.p.distanceToSquared(p) < .045 && q.n.dot(n) > .8) return false;
   }
-  const P={p:p.clone(), n:n.clone().normalize(), r};
-  patches.push(P); indexPatch(P); patchDebugDirty=true;
+  const P={p:p.clone(), n:n.clone().normalize(), r, born:scanning?scanT:0};
+  patches.push(P);indexPatch(P);if(Math.abs(P.n.y)<.65)wallSamples++;patchDebugDirty=true;
   return true;
 }
-function clearPatches(){ patches.length=0; patchGrid.clear(); patchDebugDirty=true; }
+function clearPatches(){patches.length=0;patchGrid.clear();wallSamples=0;patchDebugDirty=true;}
 function prunePatches(){
   let kept=0;
   for(const P of patches) if(P.p.distanceToSquared(aimO)<36) patches[kept++]=P;
   if(kept===patches.length) return;
-  patches.length=kept; patchGrid.clear();
-  for(const P of patches) indexPatch(P);
+  patches.length=kept;patchGrid.clear();wallSamples=0;
+  for(const P of patches){indexPatch(P);if(Math.abs(P.n.y)<.65)wallSamples++;}
   patchDebugDirty=true;
 }
 // First patch hit on the segment, used to keep new blocks on our side of walls.
@@ -262,7 +288,7 @@ function debugLines(maxSegments,color){
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.BufferAttribute(pos,3).setUsage(THREE.DynamicDrawUsage));
   geo.setDrawRange(0,0);
-  const mesh=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color,transparent:true,opacity:.8,depthTest:false,depthWrite:false}));
+  const mesh=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color,transparent:true,opacity:.72,depthTest:true,depthWrite:false}));
   mesh.frustumCulled=false; mesh.renderOrder=10; mesh.visible=false; scene.add(mesh);
   return {pos,geo,mesh};
 }
@@ -309,6 +335,71 @@ function setDebug(on){
   if(on){patchDebugDirty=true;planeDebugDirty=true;debugT=0;}
 }
 
+// ---------- surface survey visualization ----------
+// A single instanced draw paints new, world-anchored, translucent hex stamps.
+// Maps and debug lines are separate: the survey fades out when play begins.
+const SCAN_MAX_TILES=600;
+function makeSurveyTexture(){
+  const c=document.createElement('canvas');c.width=c.height=128;
+  const g=c.getContext('2d');
+  const poly=(radius)=>{
+    g.beginPath();
+    for(let i=0;i<6;i++){
+      const a=i*Math.PI/3-Math.PI/2,x=64+Math.cos(a)*radius,y=64+Math.sin(a)*radius;
+      if(i===0)g.moveTo(x,y);else g.lineTo(x,y);
+    }
+    g.closePath();
+  };
+  const grad=g.createRadialGradient(64,64,4,64,64,60);
+  grad.addColorStop(0,'rgba(255,255,255,.38)');grad.addColorStop(.65,'rgba(255,255,255,.22)');grad.addColorStop(1,'rgba(255,255,255,.02)');
+  poly(59);g.fillStyle=grad;g.fill();
+  poly(57);g.strokeStyle='rgba(255,255,255,.52)';g.lineWidth=1.4;g.stroke();
+  // A distinct small center mark makes individual saved observations readable.
+  g.beginPath();g.moveTo(64,58);g.lineTo(70,64);g.lineTo(64,70);g.lineTo(58,64);g.closePath();
+  g.fillStyle='rgba(255,255,255,.88)';g.fill();
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+}
+const surveyMat=new THREE.MeshBasicMaterial({map:makeSurveyTexture(),transparent:true,opacity:.85,depthTest:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+const surveyMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),surveyMat,SCAN_MAX_TILES);
+surveyMesh.count=0;surveyMesh.visible=false;surveyMesh.frustumCulled=false;surveyMesh.renderOrder=3;
+surveyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(surveyMesh);
+const surveyM=new THREE.Matrix4(), surveyQ=new THREE.Quaternion(), surveyP=new THREE.Vector3(), surveyScale=new THREE.Vector3();
+const surveyFloorColor=new THREE.Color(0x74f8ca), surveyWallColor=new THREE.Color(0x5ad4fa), surveyCeilColor=new THREE.Color(0xaa9aff);
+const previewScan=new URLSearchParams(location.search).get('scan')==='1';
+let scanPaintT=0, scanFadeT=0, scanDisplayCount=0;
+function resetSurvey(){
+  surveyMesh.count=0;surveyMesh.visible=false;surveyMat.opacity=.85;
+  scanPaintT=0;scanFadeT=0;scanDisplayCount=0;
+}
+function paintSurvey(){
+  let count=0;
+  const preview=mode==='preview';
+  // In the optional preview rehearsal, progressively reveal the already known
+  // surfaces in the view. Actual XR uses only observed samples.
+  const previewLimit=Math.floor(SCAN_MAX_TILES*Math.min(1,scanT/3.5));
+  for(const P of patches){
+    if(count>=SCAN_MAX_TILES || (preview && count>=previewLimit))break;
+    if(preview && (!projected(P.p,_view) || _view.z>5.5 || Math.abs(_view.x)>1.3 || Math.abs(_view.y)>1.3))continue;
+    const age=preview?1:Math.max(0,scanT-P.born);
+    const u=Math.min(1,age/.45), growth=.35+.65*(1-(1-u)*(1-u));
+    const scale=P.r*.9*growth;
+    surveyP.copy(P.p).addScaledVector(P.n,.012);
+    surveyQ.setFromUnitVectors(_z,P.n);
+    surveyScale.set(scale,scale,1);
+    surveyMesh.setMatrixAt(count,surveyM.compose(surveyP,surveyQ,surveyScale));
+    surveyMesh.setColorAt(count,P.n.y>.65?surveyFloorColor:P.n.y<-.65?surveyCeilColor:surveyWallColor);
+    count++;
+  }
+  surveyMesh.count=count;surveyMesh.instanceMatrix.needsUpdate=true;
+  if(surveyMesh.instanceColor)surveyMesh.instanceColor.needsUpdate=true;
+  surveyMesh.visible=count>0;scanDisplayCount=count;
+}
+function updateSurveyFade(elapsed){
+  if(scanFadeT<=0)return;
+  scanFadeT=Math.max(0,scanFadeT-elapsed);
+  surveyMat.opacity=.85*(scanFadeT/.7);
+  if(scanFadeT===0)resetSurvey();
+}
 // ---------- preview room ----------
 const room = new THREE.Group(); scene.add(room);
 function box(w,h,d,x,y,z,color){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color, roughness:.9})); m.position.set(x,y,z); room.add(m); return m; }
@@ -371,51 +462,70 @@ function pickLetter(){
   if(vowels < 3 && Math.random() < .6) return VOW[Math.floor(Math.random()*5)];
   return BAG[Math.floor(Math.random()*BAG.length)];
 }
-function chooseSpawn(out){
+function chooseSpawn(out, peripheral=false){
   const m=projection.elements;
   // Project candidate positions from the actual XR/preview frustum, not a
   // guessed horizontal room angle. Test the path and avoid the known surfaces.
   for(let i=0;i<16;i++){
-    const x=i===0 && visibleCount===0 ? 0 : (Math.random()-.5)*1.05;
-    const y=i===0 && visibleCount===0 ? .06 : (Math.random()-.5)*.75+.12;
-    const depth=1.05+Math.random()*1.05;
+    const x=peripheral && i<8 ? (Math.random()<.5?-1:1)*(.4+Math.random()*.2) : i===0 && visibleCount===0 ? .08 : (Math.random()-.5)*1.05;
+    const y=i===0 && visibleCount===0 && !peripheral ? .06 : (Math.random()-.5)*.7+.15;
+    const depth=1.25+Math.random()*1.05;
     _dir.set((x+m[8])/m[0],(y+m[9])/m[5],-1).applyQuaternion(aimQ);
     out.copy(aimO).addScaledVector(_dir,depth);
     const t=segHit(aimO,out);
     if(t<1){
       const d=depth*t-.22;
-      if(d<.45) continue;
+      if(d<.65) continue;
       out.copy(aimO).addScaledVector(_dir,d);
     }
     out.y=Math.max(floorY+R+.03,Math.min(ceilY-R-.03,out.y));
-    if(!projected(out,_view) || _view.z<.45 || Math.abs(_view.x)>.73 || Math.abs(_view.y)>.65) continue;
+    if(!projected(out,_view) || _view.z<.65 || Math.abs(_view.x)>.73 || Math.abs(_view.y)>.65) continue;
     if(segHit(aimO,out)<.96) continue;
     if(blocks.some(b=>b.mesh.position.distanceToSquared(out)<.36)) continue;
     return true;
   }
   // Try a closer position if the measured room is small or the phone is tilted.
   // Reject known colliders rather than trusting estimated floor height alone.
-  for(const x of [0,-.33,.33]){
+  for(const x of (peripheral?[-.42,.42,0]:[0,-.33,.33])){
     _dir.set((x+m[8])/m[0],(.12+m[9])/m[5],-1).applyQuaternion(aimQ);
-    out.copy(aimO).addScaledVector(_dir,.68);
+    out.copy(aimO).addScaledVector(_dir,.82);
     if(out.y<floorY+R || out.y>ceilY-R || segHit(aimO,out)<.98)continue;
     if(blocks.some(b=>b.mesh.position.distanceToSquared(out)<.16))continue;
     return true;
   }
   return false;
 }
+const MATERIALIZE_TIME=.8;
+function finishMaterialize(b){
+  if(!b.arrivalMat)return;
+  b.mesh.material=matFor(b.ch);b.arrivalMat.dispose();b.arrivalMat=null;
+  b.mesh.scale.setScalar(1);
+}
+function removeBlock(b){finishMaterialize(b);scene.remove(b.mesh);}
 function placeBlock(b,pos){
-  b.mesh.position.copy(pos); b.mesh.scale.setScalar(1); b.mesh.rotation.set(0,0,0); b.age=0;
+  finishMaterialize(b);
+  b.mesh.position.copy(pos);b.mesh.scale.setScalar(.16);b.mesh.rotation.set(0,0,0);b.age=0;b.offscreenT=0;
+  // The temporary material owns its opacity, while the texture and opaque
+  // gameplay material remain shared. No impact on already-visible letters.
+  b.arrivalMat=matFor(b.ch).clone();b.arrivalMat.transparent=true;b.arrivalMat.opacity=0;b.arrivalMat.depthWrite=false;
+  b.mesh.material=b.arrivalMat;
   b.vel.set(Math.random()-.5,(Math.random()-.5)*.35,Math.random()-.5).normalize().multiplyScalar(.22+Math.random()*.16);
   b.spin.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(1.1);
   b.lastBonk=0;
 }
+function animateArrival(b,elapsed){
+  if(!b.arrivalMat)return;
+  b.age+=elapsed;
+  const u=Math.min(1,b.age/MATERIALIZE_TIME), eased=u*u*(3-2*u);
+  b.mesh.scale.setScalar(.16+.84*eased);b.arrivalMat.opacity=eased;
+  if(u>=1)finishMaterialize(b);
+}
 function spawn(){
-  if(!chooseSpawn(_spawn)) return false;
-  const ch=pickLetter(), mesh=new THREE.Mesh(boxGeo,matFor(ch));
-  const wire=new THREE.LineSegments(blockEdges,blockWireMat); wire.visible=debugEnabled; wire.renderOrder=11; mesh.add(wire);
-  const b={ch,mesh,wire,vel:new THREE.Vector3(),spin:new THREE.Vector3(),age:0,lastBonk:0};
-  placeBlock(b,_spawn); scene.add(mesh); blocks.push(b); return true;
+  if(!chooseSpawn(_spawn,blocks.length>0)) return false;
+  const ch=pickLetter(),mesh=new THREE.Mesh(boxGeo,matFor(ch));
+  const wire=new THREE.LineSegments(blockEdges,blockWireMat);wire.visible=debugEnabled;wire.renderOrder=11;mesh.add(wire);
+  const b={ch,mesh,wire,vel:new THREE.Vector3(),spin:new THREE.Vector3(),age:0,offscreenT:0,arrivalMat:null,lastBonk:0};
+  placeBlock(b,_spawn);scene.add(mesh);blocks.push(b);return true;
 }
 const ringGeo = new THREE.RingGeometry(.06,.085,12);
 const bitGeo = new THREE.BoxGeometry(.035,.035,.035);
@@ -458,6 +568,7 @@ const _targetOffset=new THREE.Vector3();
 function aimTarget(){
   let hit=null, bestT=Infinity;
   for(const b of blocks){
+    if(b.arrivalMat && b.age<MATERIALIZE_TIME*.65)continue;
     const v = _targetOffset.subVectors(b.mesh.position,aimO), t = v.dot(aimD);
     if(t <= .1) continue;
     const d2 = v.lengthSq() - t*t, rad = .15 + t*.02; // a little aim assist at range
@@ -466,7 +577,7 @@ function aimTarget(){
   return hit;
 }
 function fire(){
-  if(!mode || !poseReady || cool > 0) return;
+  if(!mode || !poseReady || scanning || cool > 0) return;
   cool = .22; audio(); sZap();
   const target = aimTarget();
   const from = aimO.clone().add(new THREE.Vector3(.04,-.07,-.1).applyQuaternion(aimQ));
@@ -478,7 +589,7 @@ function fire(){
     say('Board full! Spell a word or drag a letter to Trash', 2200); return;
   }
   explode(target.mesh.position, new THREE.Color(tier(VAL[target.ch])));
-  scene.remove(target.mesh); blocks.splice(blocks.indexOf(target),1);
+  removeBlock(target); blocks.splice(blocks.indexOf(target),1);
   sBoom(); buzz(35);
   addLetter(target.ch);
 }
@@ -487,19 +598,61 @@ function fire(){
 let mode=null, scanning=false, scanT=0, spawnT=0, poseReady=false;
 let visibleCount=0, emptyViewT=0, bonkCooldown=0, locked=false, noSpawnT=0;
 let lastFrameTime=null, debugT=0, frames=0, frameSeconds=0, debugFps=0;
+const SCAN_MIN=3.5, SCAN_LIMIT=12, SCAN_TARGET=32;
+const previousAimQ=new THREE.Quaternion(),previousAimO=new THREE.Vector3();
+let previousPose=false,stableViewT=0,scanUiT=0;
+function updateViewStability(elapsed){
+  if(!poseReady){previousPose=false;stableViewT=0;return;}
+  if(previousPose && elapsed>0){
+    const angle=2*Math.acos(Math.min(1,Math.abs(previousAimQ.dot(aimQ))));
+    const shift=previousAimO.distanceTo(aimO);
+    stableViewT=(angle/elapsed<.95 && shift/elapsed<.65)?stableViewT+elapsed:0;
+  }
+  previousAimQ.copy(aimQ);previousAimO.copy(aimO);previousPose=true;
+}
+function startScan(){
+  scanning=true;scanT=0;scanUiT=0;resetSurvey();
+  $('scanPanel').hidden=false;$('hud').classList.add('mapping');$('xhair').classList.remove('lock');
+  $('scanSkip').disabled=true;$('scanHint').textContent=mode==='preview'?'Drag to look around the preview room.':'Waiting for room tracking…';
+  $('scanPercent').textContent='0%';$('scanFill').style.width='0%';$('scanTrack').setAttribute('aria-valuenow','0');
+  $('scanAreas').textContent='0';$('scanFloor').textContent='Floor searching';say('');
+}
+function finishScan(complete){
+  if(!scanning || !poseReady)return;
+  scanning=false;scanFadeT=.7;spawnT=.8;
+  $('scanPanel').hidden=true;$('hud').classList.remove('mapping');
+  say(complete?'Room mapped · letters incoming':'Using current map · letters incoming',2200);
+}
+function updateScan(elapsed){
+  if(poseReady)scanT+=elapsed;
+  scanPaintT-=elapsed;scanUiT-=elapsed;
+  if(poseReady && scanPaintT<=0){paintSurvey();scanPaintT=.125;}
+  const walls=wallSamples;
+  const preview=mode==='preview';
+  const full=preview?scanT>=4:patches.length>=SCAN_TARGET && floorFound && (walls>=3 || scanT>=5.5);
+  if(poseReady && scanT>=SCAN_MIN && full){finishScan(true);return;}
+  if(poseReady && scanT>=SCAN_LIMIT){finishScan(false);return;}
+  if(scanUiT>0)return;scanUiT=.2;
+  const coverage=.65*Math.min(1,patches.length/SCAN_TARGET)+(floorFound?.2:0)+(walls>=3?.15:0);
+  const progress=preview?scanT/4:.8*coverage+.2*Math.min(1,scanT/SCAN_MIN);
+  const percent=Math.min(99,Math.round(progress*100));
+  $('scanPercent').textContent=percent+'%';$('scanFill').style.width=percent+'%';$('scanTrack').setAttribute('aria-valuenow',String(percent));
+  $('scanAreas').textContent=String(preview?scanDisplayCount:patches.length);
+  $('scanFloor').textContent=floorFound?'Floor found':'Floor searching';
+  $('scanSkip').disabled=!poseReady || scanT<SCAN_MIN;
+  const hint=!poseReady?'Waiting for stable tracking. Keep your phone steady.':preview?'Look around to reveal the virtual room.':!floorFound?'Slowly aim at the floor, then sweep across the room.':walls<3?'Floor found. Pan slowly toward walls and furniture.':'Mapping nearby surfaces. Keep moving the phone slowly.';
+  if($('scanHint').textContent!==hint)$('scanHint').textContent=hint;
+}
 const TARGET_BLOCKS=8, _collision=new THREE.Vector3(), _bounce=new THREE.Vector3(), collisionCandidates=[];
 function update(dt,elapsed){
   cool=Math.max(0,cool-dt); bonkCooldown=Math.max(0,bonkCooldown-dt);
-  if(scanning){
-    scanT+=elapsed;
-    // Scanning is advisory; letters appear as soon as the first pose is tracked.
-    if((patches.length>=30 && floorFound) || scanT>=6){scanning=false;scanBar.style.display='none';say('Blast the letters!',1500);}
-  }
   visibleCount=0;
-  for(const b of blocks) if(inView(b.mesh.position)) visibleCount++;
+  for(const b of blocks){
+    if(inView(b.mesh.position)){visibleCount++;b.offscreenT=0;}else b.offscreenT+=elapsed;
+  }
   spawnT-=elapsed;
-  if(blocks.length<TARGET_BLOCKS && spawnT<=0){
-    const placed=spawn();spawnT=placed?(blocks.length<3?.16:.48):.45;
+  if(blocks.length<TARGET_BLOCKS && spawnT<=0 && (stableViewT>=.22 || blocks.length===0 && stableViewT>=.12)){
+    const placed=spawn();spawnT=placed?(blocks.length<3?.5:.68):.45;
     if(placed)noSpawnT=0;
   }
   if(blocks.length===0){
@@ -510,18 +663,18 @@ function update(dt,elapsed){
   // than leaving the board empty while the remaining tiles wander out of sight.
   if(visibleCount===0 && blocks.length>0){
     emptyViewT+=elapsed;
-    if(emptyViewT>.9){
-      if(chooseSpawn(_spawn)){
-        let far=blocks[0];
-        for(const b of blocks) if(b.mesh.position.distanceToSquared(aimO)>far.mesh.position.distanceToSquared(aimO)) far=b;
-        placeBlock(far,_spawn);
-      }
+    if(emptyViewT>1.5 && stableViewT>.3){
+      // Only recycle a tile that has been continuously offscreen; do not
+      // relocate visible targets while the player is scanning the room.
+      let far=null;
+      for(const b of blocks)if(b.offscreenT>1.2 && (!far || b.mesh.position.distanceToSquared(aimO)>far.mesh.position.distanceToSquared(aimO)))far=b;
+      if(far && chooseSpawn(_spawn,true))placeBlock(far,_spawn);
       emptyViewT=0;
     }
   }else emptyViewT=0;
   for(const b of blocks){
     const p=b.mesh.position;
-    b.age+=dt;b.lastBonk-=dt;
+    animateArrival(b,elapsed);b.lastBonk-=dt;
     b.vel.x+=(Math.random()-.5)*.3*dt;b.vel.y+=(Math.random()-.5)*.15*dt;b.vel.z+=(Math.random()-.5)*.3*dt;
     const sp=b.vel.length();if(sp>.55)b.vel.multiplyScalar(.55/sp);if(sp<.17)b.vel.multiplyScalar(.17/Math.max(sp,1e-3));
     p.addScaledVector(b.vel,dt);
@@ -565,14 +718,13 @@ function updateFx(dt){
 }
 function updateDebug(dt,elapsed){
   frames++;frameSeconds+=elapsed;debugT-=elapsed;
-  if(scanning && debugT<=0)scanBar.firstElementChild.style.width=(Math.min(1,Math.max(scanT/6,patches.length/30))*100)+'%';
   if(debugT>0)return;
   debugFps=frameSeconds>0?frames/frameSeconds:0;frames=0;frameSeconds=0;debugT=.5;
   if(!debugEnabled)return;
   if(patchDebugDirty)rebuildPatchWire();if(planeDebugDirty)rebuildPlaneWire();
   const tracking=poseReady?(mode==='ar'?'XR tracking':'Preview camera'):'Waiting for XR pose';
   $('debugInfo').textContent=`${tracking} · ${Math.round(debugFps)} fps · ${debugFps?(1000/debugFps).toFixed(1):'–'} ms/frame
-Blocks ${blocks.length}/${TARGET_BLOCKS} · in frame ${visibleCount}
+Blocks ${blocks.length}/${TARGET_BLOCKS} · in frame ${visibleCount}${scanning?' · mapping':''}
 Patches ${patches.length} · planes ${planeSeen.size} · rays ${hitSources.length}
 Draw calls ${renderer.info.render.calls} · floor ${floorFound?'detected':'estimated'}
 Cyan: colliders · purple: planes · yellow: tiles`;
@@ -672,8 +824,7 @@ async function startAR(){
     camera.position.set(0,0,0);camera.quaternion.identity();
     room.visible=false;scene.background=null;clearPatches();planeSeen.clear();planeDebugDirty=true;
     floorFound=false;firstPose=true;nextSurfaceAt=0;nextPruneAt=0;planeCursor=0;
-    beginGame('ar');scanning=true;scanT=0;scanBar.firstElementChild.style.width='0%';scanBar.style.display='block';
-    say('Look around to map surfaces. Letters appear as soon as tracking starts.');
+    beginGame('ar');startScan();
     await renderer.xr.setSession(session);
     const viewer=await session.requestReferenceSpace('viewer');
     const rays=[[0,0],[.32,.22],[-.32,.22],[.32,-.32],[-.32,-.32]];
@@ -694,8 +845,8 @@ function startPreview(){
   scene.background = new THREE.Color(0x14112b);
   camera.position.set(0,1.45,1.4); yaw = 0; pitch = -.12; applyLook();
   floorY = 0; ceilY = 2.5; floorFound = true;
-  beginGame('preview'); scanning = false;
-  say('Drag to look around · tap or press Blast to fire', 2600);
+  beginGame('preview');
+  if(previewScan)startScan();else say('Drag to look around · tap or press Blast to fire',2600);
 }
 function applyLook(){ camera.rotation.set(pitch, yaw, 0); }
 renderer.domElement.addEventListener('pointerdown', e => { if(mode!=='preview') return; look = {x:e.clientX, y:e.clientY, moved:0}; });
@@ -708,15 +859,17 @@ addEventListener('pointerup', () => { if(look && look.moved < 8) fire(); look = 
 addEventListener('keydown', e => { if(e.code==='Space' && mode){ e.preventDefault(); fire(); } });
 
 function beginGame(m){
-  mode=m;poseReady=false;scanning=false;scanT=0;spawnT=0;cool=0;bonkCooldown=0;
+  mode=m;poseReady=false;scanning=false;scanT=0;spawnT=.2;cool=0;bonkCooldown=0;
+  previousPose=false;stableViewT=0;resetSurvey();$('scanPanel').hidden=true;$('hud').classList.remove('mapping');
   visibleCount=0;emptyViewT=0;noSpawnT=0;lastFrameTime=null;debugT=0;frames=0;frameSeconds=0;
-  for(const b of blocks)scene.remove(b.mesh);blocks.length=0;clearFx();
+  for(const b of blocks)removeBlock(b);blocks.length=0;clearFx();
   locked=false;$('xhair').classList.remove('lock');
   $('start').classList.add('hide');$('hud').classList.add('on');setDebug(debugEnabled);renderUI();
 }
 function endGame(){
-  mode=null;poseReady=false;scanning=false;scanBar.style.display='none';lastFrameTime=null;
-  for(const b of blocks)scene.remove(b.mesh);blocks.length=0;clearFx();
+  mode=null;poseReady=false;scanning=false;lastFrameTime=null;previousPose=false;stableViewT=0;
+  resetSurvey();$('scanPanel').hidden=true;$('hud').classList.remove('mapping');
+  for(const b of blocks)removeBlock(b);blocks.length=0;clearFx();
   $('hud').classList.remove('on');$('start').classList.remove('hide');room.visible=false;
   clearPatches();planeSeen.clear();planeDebugDirty=true;scene.background=null;look=null;
   if(!renderer.xr.isPresenting)renderer.setSize(innerWidth,innerHeight);
@@ -730,8 +883,13 @@ renderer.setAnimationLoop((t,frame)=>{
   else if(mode==='preview'){
     aimO.copy(camera.position);aimQ.copy(camera.quaternion);projection.copy(camera.projectionMatrix);updateAim();poseReady=true;
   }else poseReady=false;
-  if(poseReady)update(dt,elapsed);
-  else if(locked){locked=false;$('xhair').classList.remove('lock');}
+  updateViewStability(elapsed);
+  if(scanning)updateScan(elapsed);
+  else {
+    updateSurveyFade(elapsed);
+    if(poseReady)update(dt,elapsed);
+    else if(locked){locked=false;$('xhair').classList.remove('lock');}
+  }
   updateFx(dt);updateDebug(dt,elapsed);
   renderer.render(scene,camera);
 });
@@ -745,11 +903,8 @@ let msgTimer = 0;
 function say(text, ms){
   const el = $('msg'); clearTimeout(msgTimer);
   el.textContent = text;
-  if(text) el.appendChild(scanBar);
   if(ms) msgTimer = setTimeout(() => { el.textContent=''; }, ms);
 }
-// keep the scan bar element alive across messages
-const scanBar = document.createElement('div'); scanBar.id='scan'; scanBar.innerHTML='<i></i>'; $('msg').appendChild(scanBar);
 
 const tileHTML = t => `<div class="tile" data-id="${t.id}" style="background:${tier(VAL[t.ch])}">${t.ch}<small>${VAL[t.ch]}</small></div>`;
 function renderUI(){
@@ -843,6 +998,7 @@ $('fire').onclick = e => { e.stopPropagation(); fire(); };
 $('fire').addEventListener('pointerup', e => e.stopPropagation());
 $('exit').onclick = () => { if(arSession) arSession.end().catch(()=>endGame()); else endGame(); };
 $('debugBtn').onclick = () => setDebug(!debugEnabled);
+$('scanSkip').onclick = () => {if(scanning && poseReady && scanT>=SCAN_MIN)finishScan(false);};
 // stop taps on the UI from also firing in AR
 document.querySelectorAll('.ui').forEach(el => el.addEventListener('beforexrselect', e => e.preventDefault()));
 
